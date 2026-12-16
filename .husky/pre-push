@@ -1,6 +1,5 @@
 #!/bin/sh
 . "$(dirname "$0")/_/husky.sh"
 
-# Run test
-npm run check:te
-npm run test
+npm run check
+npm test

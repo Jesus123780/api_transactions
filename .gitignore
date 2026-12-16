@@ -1,16 +1,20 @@
-# NODE_MODULES
+# Dependencies
 /node_modules
 
-
-# .ENV
+# Environment and secrets (never commit real values; see .env.example)
 .env
-.env.local
-.env.development.local
-.env.development
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+.secrets/
+*.pem
+*.key
+tokenizedCardId.json
 
-
-# build
-
+# Build output
+/dist
 /build
+/coverage
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store

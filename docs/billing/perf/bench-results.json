@@ -1,0 +1,833 @@
+{
+  "env": {
+    "node": "v24.24.0",
+    "cpus": 10,
+    "cpuModel": "Apple M4",
+    "memoryGB": 16,
+    "poolMax": 20,
+    "concurrency": 32,
+    "postgres": "postgres (PostgreSQL) 17.12 (Homebrew)",
+    "at": "2026-12-14T02:23:43.799Z"
+  },
+  "results": [
+    {
+      "subscriptions": 1000,
+      "seed": {
+        "dueTasks": 100,
+        "ms": 130
+      },
+      "databaseMB": 16,
+      "permits": {
+        "sqlStatementsPerPermit": 9,
+        "sequential": {
+          "n": 1000,
+          "p50": 0.71,
+          "p95": 1,
+          "p99": 1.36,
+          "max": 5.29,
+          "mean": 0.75,
+          "errors": 0,
+          "rps": 1336
+        },
+        "concurrent": {
+          "concurrency": 32,
+          "n": 4000,
+          "p50": 16.71,
+          "p95": 19.5,
+          "p99": 23.52,
+          "max": 51.72,
+          "mean": 17.03,
+          "errors": 0,
+          "rps": 1876,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 53,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 96
+          },
+          "memory": {
+            "peakRssMB": 356,
+            "peakHeapMB": 142
+          }
+        }
+      },
+      "expiry": {
+        "workers": 4,
+        "dueAtStart": 100,
+        "processed": 100,
+        "failed": 0,
+        "remainingDue": 0,
+        "suspended": 100,
+        "seconds": 0.13,
+        "tasksPerSecond": 777,
+        "batchOf200": {
+          "n": 5,
+          "p50": 2.09,
+          "p95": 128.24,
+          "p99": 128.24,
+          "max": 128.24,
+          "mean": 27.01
+        },
+        "pool": {
+          "max": 20,
+          "maxUsing": 1,
+          "maxWaiting": 0,
+          "maxSize": 20
+        },
+        "locks": {
+          "maxSessionsWaitingOnLocks": 0,
+          "deadlocks": 0,
+          "samples": 7
+        },
+        "memory": {
+          "peakRssMB": 355,
+          "peakHeapMB": 140
+        }
+      },
+      "payments": {
+        "payments": 90,
+        "checkout": {
+          "n": 90,
+          "p50": 22.01,
+          "p95": 29.97,
+          "p99": 31.07,
+          "max": 31.07,
+          "mean": 22.15,
+          "errors": 0,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 4
+          }
+        },
+        "apply": {
+          "sqlStatementsPerApproval": 37,
+          "n": 89,
+          "p50": 53.93,
+          "p95": 71.75,
+          "p99": 84.89,
+          "max": 84.89,
+          "mean": 53.37,
+          "errors": 0,
+          "perSecond": 548,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 8
+          },
+          "memory": {
+            "peakRssMB": 356,
+            "peakHeapMB": 133
+          }
+        },
+        "duplicateDeliveries": {
+          "deliveries": 180,
+          "n": 180,
+          "p50": 14.85,
+          "p95": 16.12,
+          "p99": 21.05,
+          "max": 21.88,
+          "mean": 12.64,
+          "nonNoop": 0,
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 4
+          }
+        },
+        "applicationsCreated": 90,
+        "exactlyOnce": true
+      },
+      "explain": [
+        {
+          "sql": "SELECT \"id\", \"installation_id\" AS \"installationId\", \"store_id\" AS \"storeId\", \"public_key_pem\" AS \"publicKeyPem\", \"status\", \"enrolled_at\" AS \"enrolledAt\", \"revok",
+          "executionMs": 0.023,
+          "nodes": [
+            "Limit",
+            "Index Scan(installations_installation_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_hold_reason\" AS \"adminHoldReason\", \"enforc",
+          "executionMs": 0.005,
+          "nodes": [
+            "Index Scan(stores_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\"",
+          "executionMs": 0.006,
+          "nodes": [
+            "Seq Scan(billing_settings)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial\".\"store_id\" = '16243506-d726-260b-72f5-",
+          "executionMs": 0.006,
+          "nodes": [
+            "Index Scan(trials_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anchor_interval_unit\" AS \"anchorIntervalUnit",
+          "executionMs": 0.006,
+          "nodes": [
+            "Limit",
+            "Index Scan(subscriptions_store_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"plan_id\" AS \"planId\", \"code\", \"version\", \"interval_unit\" AS \"intervalUnit\", \"interval_count\" AS \"intervalCount\", \"amount_cents\" AS \"amountCents\", ",
+          "executionMs": 0.005,
+          "nodes": [
+            "Seq Scan(plan_prices)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"code\", \"name\", \"description\", \"entitlements\", \"status\" FROM \"plans\" AS \"Plan\" WHERE \"Plan\".\"id\" = '76cd05f9-a609-46e9-a4fa-950dc17bec06'",
+          "executionMs": 0.004,
+          "nodes": [
+            "Seq Scan(plans)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"kind\", \"subject_id\" AS \"subjectId\", \"run_at\" AS \"runAt\", \"attempts\", \"payload\" FROM \"due_tasks\" AS \"DueTask\" WHERE (\"DueTask\".\"locked_until\" IS NU",
+          "executionMs": 0.077,
+          "nodes": [
+            "Limit",
+            "LockRows",
+            "Index Scan(due_tasks_pending_run_idx)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"currency\", \"expire",
+          "executionMs": 0.007,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_attempts_reference_uq)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_cents\" AS \"amountCents\", \"currency\", \"pr",
+          "executionMs": 0.006,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_receipts_store_idx)"
+          ],
+          "seqScan": false
+        }
+      ],
+      "applySql": [
+        "START TRANSACTION;",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"provider\", \"provider_tx_id\" AS \"providerTxId\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"cu",
+        "INSERT INTO \"provider_transactions\" (\"id\",\"provider\",\"provider_tx_id\",\"reference\",\"status\",\"amount_cents\",\"currency\",\"pa",
+        "UPDATE \"payment_attempts\" SET \"status\"=$1,\"last_provider_tx_id\"=$2,\"next_reconcile_at\"=$3,\"updated_at\"=$4 WHERE \"id\" = $",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"provider_transaction_id\" AS \"providerTransactionId\", \"subscription_id\" ",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\";",
+        "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "UPDATE \"subscriptions\" SET \"status\"=$1,\"current_price_id\"=$2,\"anchor_at\"=$3,\"anchor_interval_unit\"=$4,\"anchor_interval_c",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'SUBSCRIPT",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"stores\" SET \"entitlement_seq\"=\"entitlement_seq\"+ 1 WHERE \"id\" = '4022b702-85e4-68ff-98d0-1073c52038b8' RETURNING",
+        "SELECT \"entitlement_seq\" AS \"entitlementSeq\" FROM \"stores\" AS \"Store\" WHERE \"Store\".\"id\" = '4022b702-85e4-68ff-98d0-1073",
+        "INSERT INTO \"payment_applications\" (\"id\",\"obligation_id\",\"provider_transaction_id\",\"subscription_id\",\"period_start_at\",\"",
+        "UPDATE \"obligations\" SET \"status\"=$1,\"period_start_at\"=$2,\"period_end_at\"=$3,\"paid_at\"=$4,\"updated_at\"=$5 WHERE \"id\" = $",
+        "INSERT INTO \"payment_receipts\" (\"id\",\"store_id\",\"application_id\",\"amount_cents\",\"currency\",\"provider\",\"provider_tx_id\",\"",
+        "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"new_price_id\" AS \"newPriceId\", \"effective_at\" AS \"effectiveAt\", \"st",
+        "INSERT INTO \"domain_events\" (\"id\",\"type\",\"aggregate_id\",\"payload\",\"occurred_at\",\"available_at\",\"attempts\") VALUES (DEFAU",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "COMMIT;"
+      ]
+    },
+    {
+      "subscriptions": 10000,
+      "seed": {
+        "dueTasks": 1000,
+        "ms": 1046
+      },
+      "databaseMB": 61,
+      "permits": {
+        "sqlStatementsPerPermit": 9,
+        "sequential": {
+          "n": 1000,
+          "p50": 0.62,
+          "p95": 0.73,
+          "p99": 1.13,
+          "max": 1.63,
+          "mean": 0.64,
+          "errors": 0,
+          "rps": 1562
+        },
+        "concurrent": {
+          "concurrency": 32,
+          "n": 4000,
+          "p50": 16.42,
+          "p95": 18.01,
+          "p99": 19.27,
+          "max": 46.22,
+          "mean": 16.54,
+          "errors": 0,
+          "rps": 1932,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 52,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 93
+          },
+          "memory": {
+            "peakRssMB": 426,
+            "peakHeapMB": 213
+          }
+        }
+      },
+      "expiry": {
+        "workers": 4,
+        "dueAtStart": 1000,
+        "processed": 1000,
+        "failed": 0,
+        "remainingDue": 0,
+        "suspended": 1000,
+        "seconds": 0.77,
+        "tasksPerSecond": 1301,
+        "batchOf200": {
+          "n": 12,
+          "p50": 1.69,
+          "p95": 557.67,
+          "p99": 557.67,
+          "max": 557.67,
+          "mean": 203.12
+        },
+        "pool": {
+          "max": 20,
+          "maxUsing": 4,
+          "maxWaiting": 0,
+          "maxSize": 20
+        },
+        "locks": {
+          "maxSessionsWaitingOnLocks": 0,
+          "deadlocks": 0,
+          "samples": 39
+        },
+        "memory": {
+          "peakRssMB": 429,
+          "peakHeapMB": 208
+        }
+      },
+      "payments": {
+        "payments": 900,
+        "checkout": {
+          "n": 900,
+          "p50": 22.36,
+          "p95": 26.56,
+          "p99": 30.82,
+          "max": 33.93,
+          "mean": 20.85,
+          "errors": 0,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 28
+          }
+        },
+        "apply": {
+          "sqlStatementsPerApproval": 37,
+          "n": 899,
+          "p50": 61.09,
+          "p95": 66.32,
+          "p99": 83.94,
+          "max": 92.89,
+          "mean": 53.4,
+          "errors": 0,
+          "perSecond": 594,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 71
+          },
+          "memory": {
+            "peakRssMB": 429,
+            "peakHeapMB": 122
+          }
+        },
+        "duplicateDeliveries": {
+          "deliveries": 1800,
+          "n": 1800,
+          "p50": 14.63,
+          "p95": 16.54,
+          "p99": 20.1,
+          "max": 22.25,
+          "mean": 13.06,
+          "nonNoop": 0,
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 35
+          }
+        },
+        "applicationsCreated": 900,
+        "exactlyOnce": true
+      },
+      "explain": [
+        {
+          "sql": "SELECT \"id\", \"installation_id\" AS \"installationId\", \"store_id\" AS \"storeId\", \"public_key_pem\" AS \"publicKeyPem\", \"status\", \"enrolled_at\" AS \"enrolledAt\", \"revok",
+          "executionMs": 0.028,
+          "nodes": [
+            "Limit",
+            "Index Scan(installations_installation_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_hold_reason\" AS \"adminHoldReason\", \"enforc",
+          "executionMs": 0.007,
+          "nodes": [
+            "Index Scan(stores_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\"",
+          "executionMs": 0.006,
+          "nodes": [
+            "Seq Scan(billing_settings)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial\".\"store_id\" = 'fd3f012b-739e-608c-adb9-",
+          "executionMs": 0.006,
+          "nodes": [
+            "Index Scan(trials_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anchor_interval_unit\" AS \"anchorIntervalUnit",
+          "executionMs": 0.008,
+          "nodes": [
+            "Limit",
+            "Index Scan(subscriptions_store_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"plan_id\" AS \"planId\", \"code\", \"version\", \"interval_unit\" AS \"intervalUnit\", \"interval_count\" AS \"intervalCount\", \"amount_cents\" AS \"amountCents\", ",
+          "executionMs": 0.005,
+          "nodes": [
+            "Seq Scan(plan_prices)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"code\", \"name\", \"description\", \"entitlements\", \"status\" FROM \"plans\" AS \"Plan\" WHERE \"Plan\".\"id\" = '18180cfc-d16c-4b72-85e5-c5541b3edd82'",
+          "executionMs": 0.002,
+          "nodes": [
+            "Seq Scan(plans)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"kind\", \"subject_id\" AS \"subjectId\", \"run_at\" AS \"runAt\", \"attempts\", \"payload\" FROM \"due_tasks\" AS \"DueTask\" WHERE (\"DueTask\".\"locked_until\" IS NU",
+          "executionMs": 0.4,
+          "nodes": [
+            "Limit",
+            "LockRows",
+            "Index Scan(due_tasks_pending_run_idx)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"currency\", \"expire",
+          "executionMs": 0.008,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_attempts_reference_uq)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_cents\" AS \"amountCents\", \"currency\", \"pr",
+          "executionMs": 0.006,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_receipts_store_idx)"
+          ],
+          "seqScan": false
+        }
+      ],
+      "applySql": [
+        "START TRANSACTION;",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"provider\", \"provider_tx_id\" AS \"providerTxId\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"cu",
+        "INSERT INTO \"provider_transactions\" (\"id\",\"provider\",\"provider_tx_id\",\"reference\",\"status\",\"amount_cents\",\"currency\",\"pa",
+        "UPDATE \"payment_attempts\" SET \"status\"=$1,\"last_provider_tx_id\"=$2,\"next_reconcile_at\"=$3,\"updated_at\"=$4 WHERE \"id\" = $",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"provider_transaction_id\" AS \"providerTransactionId\", \"subscription_id\" ",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\";",
+        "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "UPDATE \"subscriptions\" SET \"status\"=$1,\"current_price_id\"=$2,\"anchor_at\"=$3,\"anchor_interval_unit\"=$4,\"anchor_interval_c",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'SUBSCRIPT",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"stores\" SET \"entitlement_seq\"=\"entitlement_seq\"+ 1 WHERE \"id\" = '4022b702-85e4-68ff-98d0-1073c52038b8' RETURNING",
+        "SELECT \"entitlement_seq\" AS \"entitlementSeq\" FROM \"stores\" AS \"Store\" WHERE \"Store\".\"id\" = '4022b702-85e4-68ff-98d0-1073",
+        "INSERT INTO \"payment_applications\" (\"id\",\"obligation_id\",\"provider_transaction_id\",\"subscription_id\",\"period_start_at\",\"",
+        "UPDATE \"obligations\" SET \"status\"=$1,\"period_start_at\"=$2,\"period_end_at\"=$3,\"paid_at\"=$4,\"updated_at\"=$5 WHERE \"id\" = $",
+        "INSERT INTO \"payment_receipts\" (\"id\",\"store_id\",\"application_id\",\"amount_cents\",\"currency\",\"provider\",\"provider_tx_id\",\"",
+        "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"new_price_id\" AS \"newPriceId\", \"effective_at\" AS \"effectiveAt\", \"st",
+        "INSERT INTO \"domain_events\" (\"id\",\"type\",\"aggregate_id\",\"payload\",\"occurred_at\",\"available_at\",\"attempts\") VALUES (DEFAU",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "COMMIT;"
+      ]
+    },
+    {
+      "subscriptions": 100000,
+      "seed": {
+        "dueTasks": 10000,
+        "ms": 11494
+      },
+      "databaseMB": 463,
+      "permits": {
+        "sqlStatementsPerPermit": 9,
+        "sequential": {
+          "n": 1000,
+          "p50": 0.85,
+          "p95": 1.28,
+          "p99": 1.69,
+          "max": 3.53,
+          "mean": 0.9,
+          "errors": 0,
+          "rps": 1115
+        },
+        "concurrent": {
+          "concurrency": 32,
+          "n": 4000,
+          "p50": 17.62,
+          "p95": 21.43,
+          "p99": 25.89,
+          "max": 55.72,
+          "mean": 18.02,
+          "errors": 0,
+          "rps": 1773,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 49,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 101
+          },
+          "memory": {
+            "peakRssMB": 330,
+            "peakHeapMB": 150
+          }
+        }
+      },
+      "expiry": {
+        "workers": 4,
+        "dueAtStart": 10000,
+        "processed": 10000,
+        "failed": 0,
+        "remainingDue": 0,
+        "suspended": 10000,
+        "seconds": 6.65,
+        "tasksPerSecond": 1503,
+        "batchOf200": {
+          "n": 151,
+          "p50": 1.7,
+          "p95": 544.32,
+          "p99": 582.12,
+          "max": 584.43,
+          "mean": 173.67
+        },
+        "pool": {
+          "max": 20,
+          "maxUsing": 4,
+          "maxWaiting": 0,
+          "maxSize": 20
+        },
+        "locks": {
+          "maxSessionsWaitingOnLocks": 0,
+          "deadlocks": 0,
+          "samples": 333
+        },
+        "memory": {
+          "peakRssMB": 330,
+          "peakHeapMB": 128
+        }
+      },
+      "payments": {
+        "payments": 900,
+        "checkout": {
+          "n": 900,
+          "p50": 21.47,
+          "p95": 27.62,
+          "p99": 30.39,
+          "max": 35.99,
+          "mean": 21.07,
+          "errors": 0,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 28
+          }
+        },
+        "apply": {
+          "sqlStatementsPerApproval": 37,
+          "n": 899,
+          "p50": 60.29,
+          "p95": 66.23,
+          "p99": 78.58,
+          "max": 89.04,
+          "mean": 54,
+          "errors": 0,
+          "perSecond": 587,
+          "pool": {
+            "max": 20,
+            "maxUsing": 20,
+            "maxWaiting": 12,
+            "maxSize": 20
+          },
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 72
+          },
+          "memory": {
+            "peakRssMB": 331,
+            "peakHeapMB": 129
+          }
+        },
+        "duplicateDeliveries": {
+          "deliveries": 1800,
+          "n": 1800,
+          "p50": 14.71,
+          "p95": 16.04,
+          "p99": 20.05,
+          "max": 22.88,
+          "mean": 12.9,
+          "nonNoop": 0,
+          "locks": {
+            "maxSessionsWaitingOnLocks": 0,
+            "deadlocks": 0,
+            "samples": 35
+          }
+        },
+        "applicationsCreated": 900,
+        "exactlyOnce": true
+      },
+      "explain": [
+        {
+          "sql": "SELECT \"id\", \"installation_id\" AS \"installationId\", \"store_id\" AS \"storeId\", \"public_key_pem\" AS \"publicKeyPem\", \"status\", \"enrolled_at\" AS \"enrolledAt\", \"revok",
+          "executionMs": 0.022,
+          "nodes": [
+            "Limit",
+            "Index Scan(installations_installation_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_hold_reason\" AS \"adminHoldReason\", \"enforc",
+          "executionMs": 0.008,
+          "nodes": [
+            "Index Scan(stores_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\"",
+          "executionMs": 0.005,
+          "nodes": [
+            "Seq Scan(billing_settings)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial\".\"store_id\" = 'df95accf-883c-9986-c30b-",
+          "executionMs": 0.008,
+          "nodes": [
+            "Index Scan(trials_pkey)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anchor_interval_unit\" AS \"anchorIntervalUnit",
+          "executionMs": 0.007,
+          "nodes": [
+            "Limit",
+            "Index Scan(subscriptions_store_id_key)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"plan_id\" AS \"planId\", \"code\", \"version\", \"interval_unit\" AS \"intervalUnit\", \"interval_count\" AS \"intervalCount\", \"amount_cents\" AS \"amountCents\", ",
+          "executionMs": 0.005,
+          "nodes": [
+            "Seq Scan(plan_prices)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"code\", \"name\", \"description\", \"entitlements\", \"status\" FROM \"plans\" AS \"Plan\" WHERE \"Plan\".\"id\" = '656c03d3-570f-40f2-92c0-e576bc1b9d93'",
+          "executionMs": 0.003,
+          "nodes": [
+            "Seq Scan(plans)"
+          ],
+          "seqScan": true
+        },
+        {
+          "sql": "SELECT \"id\", \"kind\", \"subject_id\" AS \"subjectId\", \"run_at\" AS \"runAt\", \"attempts\", \"payload\" FROM \"due_tasks\" AS \"DueTask\" WHERE (\"DueTask\".\"locked_until\" IS NU",
+          "executionMs": 0.831,
+          "nodes": [
+            "Limit",
+            "LockRows",
+            "Index Scan(due_tasks_pending_run_idx)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"currency\", \"expire",
+          "executionMs": 0.008,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_attempts_reference_uq)"
+          ],
+          "seqScan": false
+        },
+        {
+          "sql": "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_cents\" AS \"amountCents\", \"currency\", \"pr",
+          "executionMs": 0.006,
+          "nodes": [
+            "Limit",
+            "Index Scan(payment_receipts_store_idx)"
+          ],
+          "seqScan": false
+        }
+      ],
+      "applySql": [
+        "START TRANSACTION;",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"store_id\" AS \"storeId\", \"provider\", \"reference\", \"status\", \"amount_cent",
+        "SELECT \"id\", \"provider\", \"provider_tx_id\" AS \"providerTxId\", \"reference\", \"status\", \"amount_cents\" AS \"amountCents\", \"cu",
+        "INSERT INTO \"provider_transactions\" (\"id\",\"provider\",\"provider_tx_id\",\"reference\",\"status\",\"amount_cents\",\"currency\",\"pa",
+        "UPDATE \"payment_attempts\" SET \"status\"=$1,\"last_provider_tx_id\"=$2,\"next_reconcile_at\"=$3,\"updated_at\"=$4 WHERE \"id\" = $",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "SELECT \"id\", \"obligation_id\" AS \"obligationId\", \"provider_transaction_id\" AS \"providerTransactionId\", \"subscription_id\" ",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"seq\", \"price_id\" AS \"priceId\", \"price_snapshot\" AS \"priceSnapshot\",",
+        "SELECT \"id\", \"store_id\" AS \"storeId\", \"status\", \"current_price_id\" AS \"currentPriceId\", \"anchor_at\" AS \"anchorAt\", \"anch",
+        "SELECT \"key\", \"value\" FROM \"billing_settings\" AS \"Setting\";",
+        "SELECT \"store_id\" AS \"storeId\", \"started_at\" AS \"startedAt\", \"ends_at\" AS \"endsAt\" FROM \"trials\" AS \"Trial\" WHERE \"Trial",
+        "SELECT \"id\", \"owner_id\" AS \"ownerId\", \"local_store_id\" AS \"localStoreId\", \"name\", \"admin_hold\" AS \"adminHold\", \"admin_ho",
+        "UPDATE \"subscriptions\" SET \"status\"=$1,\"current_price_id\"=$2,\"anchor_at\"=$3,\"anchor_interval_unit\"=$4,\"anchor_interval_c",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'SUBSCRIPT",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"failed_at\"=$2,\"attempts\"=$3,\"locked_until\"=$4,\"last_error\"=$5,\"payload\"=$6 WHERE \"k",
+        "INSERT INTO \"due_tasks\" (\"id\",\"kind\",\"subject_id\",\"run_at\",\"payload\",\"attempts\",\"created_at\") VALUES (DEFAULT,'REMINDER'",
+        "UPDATE \"stores\" SET \"entitlement_seq\"=\"entitlement_seq\"+ 1 WHERE \"id\" = '4022b702-85e4-68ff-98d0-1073c52038b8' RETURNING",
+        "SELECT \"entitlement_seq\" AS \"entitlementSeq\" FROM \"stores\" AS \"Store\" WHERE \"Store\".\"id\" = '4022b702-85e4-68ff-98d0-1073",
+        "INSERT INTO \"payment_applications\" (\"id\",\"obligation_id\",\"provider_transaction_id\",\"subscription_id\",\"period_start_at\",\"",
+        "UPDATE \"obligations\" SET \"status\"=$1,\"period_start_at\"=$2,\"period_end_at\"=$3,\"paid_at\"=$4,\"updated_at\"=$5 WHERE \"id\" = $",
+        "INSERT INTO \"payment_receipts\" (\"id\",\"store_id\",\"application_id\",\"amount_cents\",\"currency\",\"provider\",\"provider_tx_id\",\"",
+        "SELECT \"id\", \"receipt_number\" AS \"receiptNumber\", \"store_id\" AS \"storeId\", \"application_id\" AS \"applicationId\", \"amount_",
+        "SELECT \"id\", \"subscription_id\" AS \"subscriptionId\", \"new_price_id\" AS \"newPriceId\", \"effective_at\" AS \"effectiveAt\", \"st",
+        "INSERT INTO \"domain_events\" (\"id\",\"type\",\"aggregate_id\",\"payload\",\"occurred_at\",\"available_at\",\"attempts\") VALUES (DEFAU",
+        "INSERT INTO \"audit_log\" (\"id\",\"actor_type\",\"actor_id\",\"action\",\"subject_type\",\"subject_id\",\"data\",\"at\") VALUES (DEFAULT,",
+        "UPDATE \"due_tasks\" SET \"done_at\"=$1,\"last_error\"=$2 WHERE \"kind\" = $3 AND \"subject_id\" = $4 AND \"done_at\" IS NULL AND \"f",
+        "COMMIT;"
+      ]
+    }
+  ]
+}

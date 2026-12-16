@@ -1,38 +1,21 @@
-# Establecer la imagen base de Node.js
-ARG NODE_VERSION=16.17.0
-FROM node:${NODE_VERSION}-slim as base
-
-LABEL fly_launch_runtime="NodeJS"
-
-# Directorio de trabajo de la aplicación NodeJS
+# Node.js 24 LTS. No secret is copied into the image: configuration comes from the runtime
+# environment and key files are mounted (see docs/billing/CONFIG.md).
+ARG NODE_VERSION=24
+FROM node:${NODE_VERSION}-slim AS base
 WORKDIR /app
 
-# Establecer el entorno de producción
+FROM base AS build
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev --ignore-scripts
+
+FROM base AS runtime
 ENV NODE_ENV=production
-
-# Etapa de construcción para reducir el tamaño de la imagen final
-FROM base as build
-
-# Copiar los archivos de configuración de la aplicación
-COPY package*.json ./
-
-# Instalar las dependencias de desarrollo
-RUN npm install --production=false
-
-# Copiar el código de la aplicación
-COPY . .
-
-# Construir la aplicación
-RUN npm run build
-
-# Eliminar las dependencias de desarrollo
-RUN npm prune --production
-
-# Etapa final para la imagen de la aplicación
-FROM base
-
-# Copiar la aplicación construida
-COPY --from=build /app /app
-
-# Iniciar el servidor por defecto, esto puede ser sobrescrito en tiempo de ejecución
-CMD [ "npm", "run", "start" ]
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/dist ./dist
+COPY --chown=node:node package.json ./
+USER node
+EXPOSE 3000
+CMD ["node", "dist/src/index.js"]

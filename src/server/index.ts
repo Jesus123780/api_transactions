@@ -1,30 +1,49 @@
-import express from 'express'
-import bodyParser from 'body-parser'
-import helmet from 'helmet'
 import cors from 'cors'
-import routes from '../routes'
-import morgan from 'morgan'
+import express, { type Express } from 'express'
+import helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
-import swaggerSpec from '../../swagger'
+import { type Logger } from '../shared/logger'
+import { buildOpenApi } from '../docs/openapi'
+import { type BillingServices } from '../modules/billing/main/container'
+import { billingRouter } from '../modules/billing/interfaces/http/routes'
+import { errorHandler } from '../modules/billing/interfaces/http/middleware'
 
-const server = express()
+export interface AppOptions {
+  billing: BillingServices
+  adminTokenSha256: string
+  logger: Logger
+  corsOrigins: string[]
+  trustProxy: boolean
+  legacyRouter?: express.Router
+  docsEnabled: boolean
+}
 
-server.use(helmet())
-server.use(cors())
-server.use(morgan('tiny'))
-// parse application/x-www-form-urlencoded
-server.use(bodyParser.urlencoded({ extended: false, limit: '50mb' }))
+export const createApp = (o: AppOptions): Express => {
+  const app = express()
+  app.disable('x-powered-by')
+  if (o.trustProxy) app.set('trust proxy', 1)
+  app.use(helmet())
+  app.use(cors({ origin: o.corsOrigins.length > 0 ? o.corsOrigins : false, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] }))
 
-// parse application/json
-server.use(bodyParser.json({ limit: '50mb' }))
+  // Access log without query strings, bodies or headers (no tokens or personal data).
+  app.use((req, res, next) => {
+    const start = process.hrtime.bigint()
+    res.on('finish', () => {
+      o.logger.info('http', { method: req.method, path: req.originalUrl.split('?')[0], status: res.statusCode, ms: Number((process.hrtime.bigint() - start) / 1_000_000n) })
+    })
+    next()
+  })
 
-// Swagger docs
-server.use(
-  '/docs',
-  swaggerUi.serve,
-  swaggerUi.setup(swaggerSpec)
-)
-
-routes(server)
-
-export default server
+  app.get('/health', (_req, res) => { res.json({ status: 'ok' }) })
+  if (o.docsEnabled) {
+    const spec = buildOpenApi()
+    app.get('/docs/openapi.json', (_req, res) => { res.json(spec) })
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec))
+  }
+  app.use('/api/v1/billing', billingRouter(o.billing, o.adminTokenSha256))
+  // main accepted JSON and urlencoded bodies on these routes; both kept (limit lowered from 50 MB).
+  if (o.legacyRouter !== undefined) app.use(express.json({ limit: '1mb' }), express.urlencoded({ extended: false, limit: '1mb' }), o.legacyRouter)
+  app.use((_req, res) => { res.status(404).json({ error: { code: 'NOT_FOUND', message: 'route not found' } }) })
+  app.use(errorHandler(o.logger))
+  return app
+}
