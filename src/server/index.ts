@@ -17,6 +17,8 @@ export interface AppOptions {
   trustProxy: boolean
   legacyRouter?: express.Router
   docsEnabled: boolean
+  /** Called after each billing request: it may have left work for the worker. */
+  onBillingRequest?: () => void
 }
 
 export const createApp = (o: AppOptions): Express => {
@@ -41,6 +43,10 @@ export const createApp = (o: AppOptions): Express => {
     const spec = buildOpenApi()
     app.get('/docs/openapi.json', (_req, res) => { res.json(spec) })
     app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec))
+  }
+  if (o.onBillingRequest !== undefined) {
+    const notify = o.onBillingRequest
+    app.use('/api/v1/billing', (_req, res, next) => { res.on('finish', notify); next() })
   }
   app.use('/api/v1/billing', billingRouter(o.billing, o.adminTokenSha256))
   // main accepted JSON and urlencoded bodies on these routes; both kept (limit lowered from 50 MB).

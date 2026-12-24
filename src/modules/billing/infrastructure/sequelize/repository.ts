@@ -534,6 +534,15 @@ export class SequelizeBillingRepository implements P.BillingRepository {
     })
   }
 
+  async nextPendingAt (): Promise<Date | null> {
+    const [task, event] = await Promise.all([
+      this.m.DueTask.findOne({ attributes: ['runAt'], where: { doneAt: null, failedAt: null }, order: [['runAt', 'ASC']] }),
+      this.m.DomainEvent.findOne({ attributes: ['availableAt'], where: { dispatchedAt: null }, order: [['availableAt', 'ASC']] })
+    ])
+    const dates = [task === null ? null : toDate(g(task).runAt), event === null ? null : toDate(g(event).availableAt)].filter((d): d is Date => d !== null)
+    return dates.length === 0 ? null : new Date(Math.min(...dates.map(d => d.getTime())))
+  }
+
   async completeTask (id: string): Promise<void> {
     // Only complete if it was not cancelled/revived meanwhile with a different schedule.
     await this.m.DueTask.update({ doneAt: this.now(), lockedUntil: null }, { where: { id, doneAt: null } })

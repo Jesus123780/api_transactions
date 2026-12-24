@@ -230,6 +230,8 @@ export interface BillingRepository {
   cancelTasks: (kind: TaskKind, subjectId: string, tx: Tx) => Promise<void>
   /** Claims due tasks with FOR UPDATE SKIP LOCKED and a lease, so several workers can run safely. */
   claimDueTasks: (now: Date, limit: number, leaseSeconds: number) => Promise<DueTask[]>
+  /** Earliest pending task or outbox event (possibly overdue); null when nothing is pending. */
+  nextPendingAt: () => Promise<Date | null>
   completeTask: (id: string) => Promise<void>
   failTask: (id: string, error: string, retryAt: Date | null) => Promise<void>
 

@@ -2,6 +2,7 @@ import { ConfigError, loadEnv } from './config/env'
 import { createLogger } from './shared/logger'
 import { createSequelize } from './shared/db/sequelize'
 import { createApp } from './server'
+import { startWorkerLoop, type WorkerLoop } from './server/worker-loop'
 import { buildBilling } from './modules/billing/main/container'
 import { Ed25519EntitlementSigner } from './modules/billing/infrastructure/signing/ed25519-signer'
 import { BrokerAssertionVerifier, HmacOwnerSessions } from './modules/billing/infrastructure/identity/broker-identity'
@@ -51,31 +52,31 @@ const main = async (): Promise<void> => {
   })
 
   const legacyRouter = env.LEGACY_RIDES_ENABLED ? (await import('./modules/legacy-rides/routes')).legacyRouter() : undefined
-  const app = createApp({ billing, adminTokenSha256: env.ADMIN_API_TOKEN_SHA256, logger, corsOrigins: env.CORS_ALLOWED_ORIGINS, trustProxy: env.TRUST_PROXY, legacyRouter, docsEnabled: env.NODE_ENV !== 'production' })
+  let worker: WorkerLoop | undefined
+  const app = createApp({ billing, adminTokenSha256: env.ADMIN_API_TOKEN_SHA256, logger, corsOrigins: env.CORS_ALLOWED_ORIGINS, trustProxy: env.TRUST_PROXY, legacyRouter, docsEnabled: env.NODE_ENV !== 'production', onBillingRequest: () => { worker?.wake() } })
   const server = app.listen(env.PORT, () => { logger.info('server started', { port: env.PORT }) })
 
   // In-process worker (single small instance at start). Overlapping ticks are skipped; SKIP LOCKED makes
   // several instances safe. Split it into its own service only when metrics justify it.
-  let timer: NodeJS.Timeout | undefined
-  let running = false
   let lastPurge = 0
   if (env.WORKER_ENABLED) {
-    timer = setInterval(() => {
-      if (running) return
-      running = true
-      billing.scheduler.runOnce(env.WORKER_BATCH_SIZE)
-        .then(async r => {
-          if (r.tasks + r.outbox > 0) logger.info('worker tick', r)
-          if (Date.now() - lastPurge > 3600_000) { lastPurge = Date.now(); await billing.repo.purgeExpired(new Date()) }
-        })
-        .catch(e => { logger.error('worker tick failed', { error: e }) })
-        .finally(() => { running = false })
-    }, env.WORKER_INTERVAL_MS)
+    worker = startWorkerLoop({
+      intervalMs: env.WORKER_INTERVAL_MS,
+      maxIdleMs: Math.max(env.WORKER_INTERVAL_MS, env.WORKER_MAX_IDLE_MS),
+      nextDueAt: async () => await billing.repo.nextPendingAt(),
+      onError: e => { logger.error('worker tick failed', { error: e }) },
+      tick: async () => {
+        const r = await billing.scheduler.runOnce(env.WORKER_BATCH_SIZE)
+        if (r.tasks + r.outbox > 0) logger.info('worker tick', r)
+        if (Date.now() - lastPurge > 3600_000) { lastPurge = Date.now(); await billing.repo.purgeExpired(new Date()) }
+        return r.tasks + r.outbox
+      }
+    })
   }
 
   const shutdown = (signal: string): void => {
     logger.info('shutting down', { signal })
-    if (timer !== undefined) clearInterval(timer)
+    worker?.stop()
     server.close(() => { void sequelize.close().finally(() => process.exit(0)) })
     setTimeout(() => process.exit(1), 15_000).unref()
   }

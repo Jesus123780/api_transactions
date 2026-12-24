@@ -428,6 +428,8 @@ describe('9. server restart during the credit', () => {
     const ev = h.gateway.event(tx)
     // Ingest without the in-process fast path, then simulate a worker that claims and dies.
     await h.services.payments.ingestWebhook('fake', ev.body, ev.headers)
+    // The idle worker must see the event as due right now, never sleep past it.
+    expect((await h.services.repo.nextPendingAt())?.getTime()).toBeLessThanOrEqual(h.clock.now().getTime())
     const claimed = await h.services.repo.claimDueTasks(h.clock.now(), 10, 120)
     expect(claimed.map(t => t.kind)).toContain('PROCESS_EVENT')
     await h.drain()

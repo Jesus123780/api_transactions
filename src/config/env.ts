@@ -51,6 +51,8 @@ const schema = z.object({
 
   WORKER_ENABLED: bool(true),
   WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
+  /** Longest pause without pending work (default: fixed polling). Raise it with a serverless database. */
+  WORKER_MAX_IDLE_MS: z.coerce.number().int().min(1000).max(3_600_000).default(15000),
   WORKER_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
 
   LEGACY_RIDES_ENABLED: bool(false)

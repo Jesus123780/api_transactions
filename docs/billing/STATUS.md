@@ -134,3 +134,11 @@ URL de eventos registrada en Wompi (pruebas): `https://pos-billing-staging.onren
 - 2026-12-24: webhook real de Wompi (pruebas) recibido y validado en staging (HTTP 200, firma correcta). `GET /pago` creada (`src/server/payment-return.ts`). POS local contra staging: `.secrets/render-staging/pos.env` (modo `OBSERVE`).
 - 2026-12-24, correcciones en el POS (sin commit): elegir un precio en la primera visita activa y sigue al pago; un intento que billing no conoce (`NOT_FOUND`) deja de bloquear los botones; pagado durante la prueba (`TRIALING` con cobertura) ya no ofrece pagar otra vez.
 - 2026-12-24 22:41 UTC, pago completo verificado en staging desde el POS (Wompi pruebas, mensual 2.990.000 centavos): webhook 200, 1 intento APPROVED, 1 obligación PAID, 1 recibo, periodo 2026-12-29 → 2027-01-29 (empieza al terminar la prueba), sin incidencias. Pendiente: `POS_BILLING_*` en `desktop-env.cjs` del POS, llaves de producción y planes de pago en Render.
+
+## 8. Producción (2026-12-24, en preparación, nada publicado)
+
+- Decisión: Render `pos-billing-staging` queda para Wompi sandbox; producción usa un segundo servicio web de Render (`pos-billing-production`) con PostgreSQL 17 de Neon (Oregón, plan gratis) y llaves de producción. Nunca comparten base, llave de firma ni token.
+- `pos-billing.onrender.com` pertenece a un tercero: no usarlo.
+- Configuración local en `.secrets/render-production/` (ignorado). Pendiente del responsable: las 4 llaves de producción de Wompi y `DATABASE_URL` de Neon (conexión directa).
+- `WORKER_MAX_IDLE_MS` (nuevo, sin publicar; por defecto igual que antes): sin trabajo pendiente, el worker espera al siguiente vencimiento para que Neon pueda suspenderse. En producción, 3600000.
+- Copias: repositorio local `pos-billing-backups`, por publicar como privado. Ensayado contra staging: copia, restauración idéntica, rechazo de destino con datos, inaccesible y copia dañada. Los flujos de GitHub no se han ejecutado.
