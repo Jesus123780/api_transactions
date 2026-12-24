@@ -63,6 +63,9 @@
     "db:migrate:dev": "ts-node src/scripts/migrate.ts up",
     "db:migrate:pending": "ts-node src/scripts/migrate.ts pending",
     "keys:dev": "ts-node src/scripts/dev-keys.ts",
+    "sandbox": "ts-node test/sandbox/billing-sandbox.ts",
+    "sandbox:wompi": "SANDBOX_PROVIDER=wompi ts-node test/sandbox/billing-sandbox.ts",
+    "sandbox:wompi:check": "ts-node test/sandbox/wompi-check.ts",
     "prepare": "husky install || true"
   },
   "version": "1.0.5",

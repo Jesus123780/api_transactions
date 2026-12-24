@@ -11,18 +11,22 @@ Cada concepto es una entidad separada: obligación (periodo a cobrar), intento d
 - Monto distinto, doble aprobación o pago sin obligación aplicable: **se registran todas las transacciones aprobadas**, la cobertura se aplica una sola vez y se abre un incidente conciliable (`payment_incidents`) con monto y moneda. **No hay reembolso ni crédito automático.**
 - Orden global de bloqueo: tienda → suscripción → obligación → intento → transacción del proveedor → incidente. Todo caso de uso que escriba en una tienda bloquea primero su fila, con la propiedad verificada bajo ese bloqueo.
 - Resultado incierto (transacción en curso): responde 409 `PAYMENT_IN_PROGRESS`. La conciliación consulta cada 2 min durante 30 min y luego cada hora hasta 24 h.
-  - Si no hay id de transacción (se perdieron el webhook y el retorno del navegador), la consulta se hace por referencia (`PaymentQueryPort.findByReference`), si el proveedor la ofrece. **Wompi no la implementa** porque no hay un endpoint documentado: en ese caso, soporte usa `POST /admin/payments/sync` con el id que aparece en el comprobante del cliente.
+  - Si no hay id de transacción (se perdieron el webhook y el retorno del navegador), la consulta se hace por referencia (`PaymentQueryPort.findByReference`), si el proveedor la ofrece. Wompi la ofrece sin documentarla (ver abajo). Si no responde, soporte usa `POST /admin/payments/sync` con el id que aparece en el comprobante del cliente.
   - Al cerrar la ventana de 24 h, el intento pasa a `EXPIRED` (sin transacción) o a `UNKNOWN`, con un incidente `UNRESOLVED_ATTEMPT`. `UNKNOWN` ya no bloquea nuevos cobros, y si el pago aparece después se aplica o se registra como excedente.
 - Si no se puede generar la firma de integridad, la transacción de base de datos se revierte y la respuesta es 502. No queda ningún intento creado.
 - `Idempotency-Key` es obligatorio en el checkout.
 
 ## Wompi (primer adaptador, Checkout Web)
-Implementado según la documentación pública; **no se ha validado contra el sandbox** porque las credenciales están pendientes de rotación. Antes de producción:
-1. Pagos aprobado, rechazado, `PENDING` y anulado con llaves `*_test_*` nuevas.
-2. Confirmar que `signature.properties` y `X-Event-Checksum` coinciden con eventos reales.
-3. Confirmar los parámetros del redirect (`signature:integrity`, `expiration-time`, `redirect-url`).
-4. El adaptador no usa `/merchants/{key}` (deprecado desde el 31-oct-2026). Si se llega a necesitar un token de aceptación, usar `/merchants/info`.
-5. Definir la URL de eventos en el panel de Wompi: `POST /api/v1/billing/webhooks/wompi`.
+Validado contra el sandbox real el 2026-12-24 con `npm run sandbox:wompi` y `npm run sandbox:wompi:check`: URL de pago, firma con vencimiento, tarjeta rechazada, reintento aprobado sobre la misma obligación, un solo recibo y permiso de la caja.
+
+- **`redirect-url` local.** El checkout responde 403 si apunta a `localhost` o `127.0.0.1`. `env.ts` no deja arrancar con esa configuración; el sandbox local omite el parámetro.
+- **Consulta por referencia.** `GET /v1/transactions?reference=` funciona pero no está documentada. Solo respalda la conciliación; si Wompi la retira (400/404/422), el intento sigue su ventana normal de 24 h.
+- El adaptador no usa `/merchants/{key}` (deprecado). Para el token de aceptación: `GET /merchants/info` con `x-merchant-public-key`; cada token sirve una sola vez.
+
+Pendiente antes de producción:
+1. Recibir un evento real (checksum y `X-Event-Checksum`). Requiere una URL https pública: `SANDBOX_PUBLIC_URL=https://… npm run sandbox:wompi` y registrar `<URL>/api/v1/billing/webhooks/wompi` en el panel de Wompi (la URL de eventos es distinta por ambiente).
+2. Retorno del navegador con `redirect-url` pública, y la página que lo recibe.
+3. Pagos que quedan `PENDING` (PSE, Nequi) y anulaciones.
 
 ## Nuevos proveedores (Mercado Pago, PayU, Stripe)
 1. Implementar `PaymentProvider` (checkout, query, events y, opcionalmente, refunds o authorizedCharges) y declarar `capabilities`.

@@ -1,4 +1,5 @@
 import { Op, type Sequelize, Transaction, UniqueConstraintError } from 'sequelize'
+import { type Product } from '../../domain/product'
 import { DomainError } from '../../domain/errors'
 import { type BillingInterval, type IntervalUnit } from '../../domain/interval'
 import { type ProviderTxStatus } from '../../domain/payment'
@@ -23,9 +24,9 @@ const g = (r: Row): Record<string, any> => r.get({ plain: true })
 /* Explicit attribute lists: never SELECT *. */
 const A = {
   owner: ['id', 'identityIssuer', 'identitySubject', 'email'],
-  store: ['id', 'ownerId', 'localStoreId', 'name', 'adminHold', 'adminHoldReason', 'enforcementMode', 'entitlementSeq'],
+  store: ['id', 'ownerId', 'product', 'localStoreId', 'name', 'adminHold', 'adminHoldReason', 'enforcementMode', 'entitlementSeq'],
   installation: ['id', 'installationId', 'storeId', 'publicKeyPem', 'status', 'enrolledAt', 'revokedAt'],
-  plan: ['id', 'code', 'name', 'description', 'entitlements', 'status'],
+  plan: ['id', 'product', 'code', 'name', 'description', 'entitlements', 'status'],
   price: ['id', 'planId', 'code', 'version', 'intervalUnit', 'intervalCount', 'amountCents', 'currency', 'graceDays', 'label', 'status', 'publishedAt'],
   trial: ['storeId', 'startedAt', 'endsAt'],
   sub: ['id', 'storeId', 'status', 'currentPriceId', 'anchorAt', 'anchorIntervalUnit', 'anchorIntervalCount', 'periodsSinceAnchor', 'coverageEndsAt', 'graceDays', 'paidSeq', 'cancelAtPeriodEnd', 'reversed', 'version'],
@@ -45,12 +46,12 @@ const A = {
 const attrs = (k: keyof typeof A): string[] => [...A[k]]
 
 const SETTING_KEYS: Array<keyof P.BillingSettings> = ['trialDays', 'defaultGraceDays', 'timezone', 'offlineMaxSeconds', 'refreshSeconds', 'openOrdersGraceSeconds',
-  'enforcementModeDefault', 'enforcementKillSwitch', 'reminderOffsetsDays', 'checkoutExpirationMinutes', 'trialPlanCode', 'reconcileWindowHours']
+  'enforcementModeDefault', 'enforcementKillSwitch', 'reminderOffsetsDays', 'checkoutExpirationMinutes', 'trialPlanCode', 'trialPlanCodeByProduct', 'trialDaysByProduct', 'reconcileWindowHours']
 
 /* ------------------------------------------------------------ mappers */
-const mapStore = (r: Row): P.StoreRecord => { const x = g(r); return { id: x.id, ownerId: x.ownerId, localStoreId: x.localStoreId, name: x.name, adminHold: x.adminHold, adminHoldReason: x.adminHoldReason, enforcementMode: x.enforcementMode as EnforcementMode | null, entitlementSeq: num(x.entitlementSeq) } }
+const mapStore = (r: Row): P.StoreRecord => { const x = g(r); return { id: x.id, ownerId: x.ownerId, product: x.product as Product, localStoreId: x.localStoreId, name: x.name, adminHold: x.adminHold, adminHoldReason: x.adminHoldReason, enforcementMode: x.enforcementMode as EnforcementMode | null, entitlementSeq: num(x.entitlementSeq) } }
 const mapInstallation = (r: Row): P.InstallationRecord => { const x = g(r); return { id: x.id, installationId: x.installationId, storeId: x.storeId, publicKeyPem: x.publicKeyPem, status: x.status, enrolledAt: toDate(x.enrolledAt), revokedAt: date(x.revokedAt) } }
-const mapPlan = (r: Row): P.PlanRecord => { const x = g(r); return { id: x.id, code: x.code, name: x.name, description: x.description, entitlements: x.entitlements ?? {}, status: x.status } }
+const mapPlan = (r: Row): P.PlanRecord => { const x = g(r); return { id: x.id, product: x.product as Product, code: x.code, name: x.name, description: x.description, entitlements: x.entitlements ?? {}, status: x.status } }
 const mapPrice = (r: Row): P.PriceRecord => {
   const x = g(r)
   return { id: x.id, planId: x.planId, code: x.code, version: x.version, interval: { unit: x.intervalUnit as IntervalUnit, count: x.intervalCount }, amountCents: num(x.amountCents), currency: x.currency, graceDays: x.graceDays, label: x.label, status: x.status, publishedAt: date(x.publishedAt) }
@@ -162,8 +163,8 @@ export class SequelizeBillingRepository implements P.BillingRepository {
     return r === null ? null : mapStore(r)
   }
 
-  async findStoreByLocalId (ownerId: string, localStoreId: string, tx?: P.Tx): Promise<P.StoreRecord | null> {
-    const r = await this.m.Store.findOne({ attributes: attrs('store'), where: { ownerId, localStoreId }, ...lockOpt(tx) })
+  async findStoreByLocalId (ownerId: string, product: Product, localStoreId: string, tx?: P.Tx): Promise<P.StoreRecord | null> {
+    const r = await this.m.Store.findOne({ attributes: attrs('store'), where: { ownerId, product, localStoreId }, ...lockOpt(tx) })
     return r === null ? null : mapStore(r)
   }
 
@@ -172,7 +173,7 @@ export class SequelizeBillingRepository implements P.BillingRepository {
     return rows.map(mapStore)
   }
 
-  async createStore (s: { ownerId: string, localStoreId: string, name: string }, tx: P.Tx): Promise<P.StoreRecord> {
+  async createStore (s: { ownerId: string, product: Product, localStoreId: string, name: string }, tx: P.Tx): Promise<P.StoreRecord> {
     const r = await this.m.Store.create({ ...s, adminHold: false, entitlementSeq: 0, createdAt: this.now(), updatedAt: this.now() }, { transaction: toTx(tx) })
     return mapStore(r)
   }
@@ -257,10 +258,10 @@ export class SequelizeBillingRepository implements P.BillingRepository {
     return r === null ? null : mapPrice(r)
   }
 
-  async listPublishedPrices (): Promise<Array<{ plan: P.PlanRecord, price: P.PriceRecord }>> {
-    const prices = (await this.m.Price.findAll({ attributes: attrs('price'), where: { status: 'PUBLISHED' }, order: [['amountCents', 'ASC']], limit: 500 })).map(mapPrice)
-    const planIds = [...new Set(prices.map(p => p.planId))]
-    const plans = planIds.length === 0 ? [] : (await this.m.Plan.findAll({ attributes: attrs('plan'), where: { id: planIds, status: 'ACTIVE' } })).map(mapPlan)
+  async listPublishedPrices (product: Product): Promise<Array<{ plan: P.PlanRecord, price: P.PriceRecord }>> {
+    const plans = (await this.m.Plan.findAll({ attributes: attrs('plan'), where: { product, status: 'ACTIVE' }, limit: 500 })).map(mapPlan)
+    const planIds = plans.map(p => p.id)
+    const prices = planIds.length === 0 ? [] : (await this.m.Price.findAll({ attributes: attrs('price'), where: { status: 'PUBLISHED', planId: planIds }, order: [['amountCents', 'ASC']], limit: 500 })).map(mapPrice)
     const byId = new Map(plans.map(p => [p.id, p]))
     return prices.flatMap(price => { const plan = byId.get(price.planId); return plan === undefined ? [] : [{ plan, price }] })
   }

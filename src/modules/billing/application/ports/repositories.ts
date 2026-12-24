@@ -1,3 +1,4 @@
+import { type Product } from '../../domain/product'
 import { type BillingInterval } from '../../domain/interval'
 import { type AttemptStatus, type ObligationStatus, type ProviderTxStatus } from '../../domain/payment'
 import { type PriceSnapshot, type SubscriptionState, type SubscriptionStatus, type Trial } from '../../domain/subscription'
@@ -22,15 +23,20 @@ export interface BillingSettings {
   enforcementKillSwitch: boolean
   reminderOffsetsDays: number[]
   checkoutExpirationMinutes: number
+  /** Trial plan of POS stores. */
   trialPlanCode: string | null
+  /** Trial plan of the other products (POS uses trialPlanCode). */
+  trialPlanCodeByProduct: Partial<Record<Product, string | null>>
+  /** Trial length per product; a product without an entry uses trialDays. */
+  trialDaysByProduct: Partial<Record<Product, number>>
   reconcileWindowHours: number
 }
 
 export interface OwnerRecord { id: string, identityIssuer: string, identitySubject: string, email: string | null }
-export interface StoreRecord { id: string, ownerId: string, localStoreId: string, name: string, adminHold: boolean, adminHoldReason: string | null, enforcementMode: EnforcementMode | null, entitlementSeq: number }
+export interface StoreRecord { id: string, ownerId: string, product: Product, localStoreId: string, name: string, adminHold: boolean, adminHoldReason: string | null, enforcementMode: EnforcementMode | null, entitlementSeq: number }
 export interface InstallationRecord { id: string, installationId: string, storeId: string, publicKeyPem: string, status: 'ACTIVE' | 'REVOKED', enrolledAt: Date, revokedAt: Date | null }
 
-export interface PlanRecord { id: string, code: string, name: string, description: string | null, entitlements: { limits?: Record<string, unknown>, features?: string[] }, status: 'ACTIVE' | 'ARCHIVED' }
+export interface PlanRecord { id: string, product: Product, code: string, name: string, description: string | null, entitlements: { limits?: Record<string, unknown>, features?: string[] }, status: 'ACTIVE' | 'ARCHIVED' }
 export interface PriceRecord {
   id: string
   planId: string
@@ -141,9 +147,9 @@ export interface BillingRepository {
   updateOwnerEmail: (ownerId: string, email: string | null, tx: Tx) => Promise<void>
 
   findStore: (storeId: string, tx?: Tx, lock?: boolean) => Promise<StoreRecord | null>
-  findStoreByLocalId: (ownerId: string, localStoreId: string, tx?: Tx) => Promise<StoreRecord | null>
+  findStoreByLocalId: (ownerId: string, product: Product, localStoreId: string, tx?: Tx) => Promise<StoreRecord | null>
   listStoresByOwner: (ownerId: string) => Promise<StoreRecord[]>
-  createStore: (s: { ownerId: string, localStoreId: string, name: string }, tx: Tx) => Promise<StoreRecord>
+  createStore: (s: { ownerId: string, product: Product, localStoreId: string, name: string }, tx: Tx) => Promise<StoreRecord>
   setAdminHold: (storeId: string, hold: boolean, reason: string | null, tx: Tx) => Promise<void>
   setEnforcementMode: (storeId: string, mode: EnforcementMode | null, tx: Tx) => Promise<void>
   /** Atomically increments and returns the permit sequence (anti-rollback for the POS). */
@@ -163,7 +169,7 @@ export interface BillingRepository {
   findPlanByCode: (code: string, tx?: Tx) => Promise<PlanRecord | null>
   createPlan: (p: Omit<PlanRecord, 'id'>, tx: Tx) => Promise<PlanRecord>
   findPrice: (priceId: string, tx?: Tx) => Promise<PriceRecord | null>
-  listPublishedPrices: () => Promise<Array<{ plan: PlanRecord, price: PriceRecord }>>
+  listPublishedPrices: (product: Product) => Promise<Array<{ plan: PlanRecord, price: PriceRecord }>>
   nextPriceVersion: (planId: string, interval: BillingInterval, tx: Tx) => Promise<number>
   createPrice: (p: Omit<PriceRecord, 'id' | 'publishedAt'>, tx: Tx) => Promise<PriceRecord>
   setPriceStatus: (priceId: string, status: PriceRecord['status'], at: Date, tx: Tx) => Promise<void>

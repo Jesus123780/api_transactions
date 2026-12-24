@@ -1,6 +1,7 @@
 import express, { type Router } from 'express'
 import { z } from 'zod'
 import { INTERVAL_UNITS } from '../../domain/interval'
+import { PRODUCTS } from '../../domain/product'
 import { type OwnerPermission, type OwnerPrincipal } from '../../domain/owner-access'
 import { type BillingServices } from '../../main/container'
 import { AuthenticationError } from '../../application/use-cases/accounts'
@@ -14,6 +15,7 @@ const installationOf = (req: AuthedRequest): InstallationRecord => { if (req.ins
 const adminOf = (req: AuthedRequest): string => { if (req.adminActor === undefined) throw new AuthenticationError('admin authentication required'); return req.adminActor }
 
 const uuid = z.string().uuid()
+const product = z.enum(PRODUCTS)
 const intervalSchema = z.object({ unit: z.enum(INTERVAL_UNITS as [string, ...string[]]), count: z.number().int().positive() }).transform(v => v as { unit: 'DAY' | 'WEEK' | 'MONTH', count: number })
 
 const serializeAccess = (a: { allowed: boolean, status: string, reason: string | null, entitledUntil: Date | null, trialEndsAt: Date | null, coverageEndsAt: Date | null }): Record<string, unknown> => ({
@@ -53,7 +55,10 @@ export const billingRouter = (s: BillingServices, adminTokenSha256: string): Rou
   r.use(json)
 
   /* ------------------------------------------------ public */
-  r.get('/plans', ah(async (_req, res) => { res.json({ prices: await s.catalog.listCatalog() }) }))
+  r.get('/plans', ah(async (req, res) => {
+    const q = z.object({ product: product.default('POS') }).parse(req.query)
+    res.json({ product: q.product, prices: await s.catalog.listCatalog(q.product) })
+  }))
   r.get('/jwks', (_req, res) => { res.setHeader('Cache-Control', 'public, max-age=300'); res.json(s.deps.signer.jwks()) })
 
   r.post('/auth/owner/session', ah(async (req, res) => {
@@ -75,7 +80,8 @@ export const billingRouter = (s: BillingServices, adminTokenSha256: string): Rou
       installationId: uuid,
       devicePublicKey: z.string().min(40).max(4096),
       deviceProof: z.string().min(20).max(4096),
-      store: z.union([z.object({ storeId: uuid }), z.object({ localStoreId: z.string().min(1).max(64), name: z.string().min(1).max(120) })])
+      store: z.union([z.object({ storeId: uuid }), z.object({ localStoreId: z.string().min(1).max(64), name: z.string().min(1).max(120) })]),
+      product: product.optional()
     }).parse(req.body)
     res.status(201).json(await s.accounts.enrollInstallation(body))
   }))
@@ -108,7 +114,7 @@ export const billingRouter = (s: BillingServices, adminTokenSha256: string): Rou
   r.get('/owner/stores', owner, ah(async (req, res) => {
     const p = principalOf(req)
     const stores = (await s.accounts.listStores(p.ownerId)).filter(x => p.storeId === null || x.id === p.storeId)
-    res.json({ stores: stores.map(x => ({ id: x.id, name: x.name, localStoreId: x.localStoreId })) })
+    res.json({ stores: stores.map(x => ({ id: x.id, name: x.name, localStoreId: x.localStoreId, product: x.product })) })
   }))
 
   r.get('/owner/stores/:storeId/subscription', owner, ah(async (req, res) => {
@@ -175,6 +181,7 @@ export const billingRouter = (s: BillingServices, adminTokenSha256: string): Rou
     const body = z.object({
       code: z.string(),
       name: z.string().min(1).max(120),
+      product: product.optional(),
       description: z.string().max(2000).optional(),
       limits: z.record(z.string(), z.union([z.number().int().nonnegative(), z.boolean(), z.string().max(200)])).optional(),
       features: z.array(z.string().max(64)).max(100).optional()
@@ -213,6 +220,8 @@ export const billingRouter = (s: BillingServices, adminTokenSha256: string): Rou
       reminderOffsetsDays: z.array(z.number().int().min(0).max(60)).max(10).optional(),
       checkoutExpirationMinutes: z.number().int().optional(),
       trialPlanCode: z.string().nullable().optional(),
+      trialPlanCodeByProduct: z.record(z.string(), z.string().nullable()).optional(),
+      trialDaysByProduct: z.record(z.string(), z.number().int()).optional(),
       reconcileWindowHours: z.number().int().min(1).max(168).optional()
     }).strict().parse(req.body)
     res.json(await s.catalog.updateSettings(adminOf(req), body))

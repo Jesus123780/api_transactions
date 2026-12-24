@@ -51,6 +51,8 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   reminderOffsetsDays: [3, 1],
   checkoutExpirationMinutes: 60,
   trialPlanCode: null,
+  trialPlanCodeByProduct: {},
+  trialDaysByProduct: {},
   reconcileWindowHours: 24
 }
 
@@ -128,12 +130,21 @@ export class Harness {
     return res.body.token as string
   }
 
-  async enroll (d: Device, ownerSub: string, store: { localStoreId: string, name: string } | { storeId: string }): Promise<{ storeId: string, ownerId: string }> {
-    const res = await request(this.app).post('/api/v1/billing/installations/enroll').send({
-      assertion: this.assertion(ownerSub, d.installationId), installationId: d.installationId, devicePublicKey: d.publicPem, deviceProof: this.deviceProof(d, ownerSub), store
-    })
+  async enroll (d: Device, ownerSub: string, store: { localStoreId: string, name: string } | { storeId: string }, product?: 'POS' | 'PARKING'): Promise<{ storeId: string, ownerId: string }> {
+    const res = await this.enrollRaw(d, ownerSub, store, product)
     if (res.status !== 201) throw new Error(`enroll failed ${res.status} ${JSON.stringify(res.body)}`)
     return res.body as { storeId: string, ownerId: string }
+  }
+
+  async enrollRaw (d: Device, ownerSub: string, store: { localStoreId: string, name: string } | { storeId: string }, product?: 'POS' | 'PARKING'): Promise<request.Response> {
+    return await request(this.app).post('/api/v1/billing/installations/enroll').send({
+      assertion: this.assertion(ownerSub, d.installationId),
+      installationId: d.installationId,
+      devicePublicKey: d.publicPem,
+      deviceProof: this.deviceProof(d, ownerSub),
+      store,
+      ...(product !== undefined ? { product } : {})
+    })
   }
 
   async activateTrial (d: Device): Promise<request.Response> {
@@ -146,11 +157,11 @@ export class Harness {
   }
 
   /** Creates and publishes a plan price through the admin API. */
-  async price (interval: BillingInterval, amountCents: number, planCode = 'pos-basic', limits: Record<string, unknown> = {}): Promise<string> {
+  async price (interval: BillingInterval, amountCents: number, planCode = 'pos-basic', limits: Record<string, unknown> = {}, product: 'POS' | 'PARKING' = 'POS'): Promise<string> {
     const admin = `Bearer ${ADMIN_TOKEN}`
     let plan = await this.services.repo.findPlanByCode(planCode)
     if (plan === null) {
-      const res = await request(this.app).post('/api/v1/billing/admin/plans').set('Authorization', admin).send({ code: planCode, name: 'POS', limits }).expect(201)
+      const res = await request(this.app).post('/api/v1/billing/admin/plans').set('Authorization', admin).send({ code: planCode, name: planCode, limits, product }).expect(201)
       plan = res.body
     }
     const code = `${planCode}-${interval.unit.toLowerCase()}-${interval.count}-${randomUUID().slice(0, 8)}`

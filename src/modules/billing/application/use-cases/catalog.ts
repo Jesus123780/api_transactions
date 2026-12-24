@@ -1,6 +1,7 @@
 import { DomainError } from '../../domain/errors'
 import { type BillingInterval, assertInterval, intervalName, monthlyEquivalentCents } from '../../domain/interval'
 import { assertMoney } from '../../domain/payment'
+import { isProduct, type Product } from '../../domain/product'
 import { type BillingDeps } from '../context'
 import { type BillingSettings, type PlanRecord, type PriceRecord } from '../ports/repositories'
 
@@ -9,6 +10,7 @@ export interface CatalogEntry {
   priceCode: string
   planCode: string
   planName: string
+  product: Product
   label: string
   frequency: string
   interval: BillingInterval
@@ -26,8 +28,9 @@ export interface CatalogEntry {
 export class CatalogService {
   constructor (private readonly d: BillingDeps) {}
 
-  async listCatalog (): Promise<CatalogEntry[]> {
-    const rows = await this.d.repo.listPublishedPrices()
+  /** Published prices of one product (a store only sees and buys plans of its product). */
+  async listCatalog (product: Product = 'POS'): Promise<CatalogEntry[]> {
+    const rows = await this.d.repo.listPublishedPrices(product)
     const monthlyByPlan = new Map<string, number>()
     for (const { plan, price } of rows) {
       if (price.interval.unit === 'MONTH' && price.interval.count === 1 && price.currency === 'COP') monthlyByPlan.set(plan.id, price.amountCents)
@@ -42,6 +45,7 @@ export class CatalogService {
         priceCode: price.code,
         planCode: plan.code,
         planName: plan.name,
+        product: plan.product,
         label: price.label,
         frequency: intervalName(price.interval),
         interval: price.interval,
@@ -55,12 +59,14 @@ export class CatalogService {
     })
   }
 
-  async createPlan (actor: string, input: { code: string, name: string, description?: string, limits?: Record<string, unknown>, features?: string[] }): Promise<PlanRecord> {
+  async createPlan (actor: string, input: { code: string, name: string, product?: Product, description?: string, limits?: Record<string, unknown>, features?: string[] }): Promise<PlanRecord> {
     if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(input.code)) throw new DomainError('VALIDATION', 'invalid plan code')
+    const product = input.product ?? 'POS'
+    if (!isProduct(product)) throw new DomainError('VALIDATION', 'invalid product')
     return await this.d.uow.run(async tx => {
       if (await this.d.repo.findPlanByCode(input.code, tx) !== null) throw new DomainError('VALIDATION', 'plan code already exists')
-      const plan = await this.d.repo.createPlan({ code: input.code, name: input.name, description: input.description ?? null, entitlements: { limits: input.limits ?? {}, features: input.features ?? [] }, status: 'ACTIVE' }, tx)
-      await this.d.repo.audit({ actorType: 'ADMIN', actorId: actor, action: 'plan.created', subjectType: 'plan', subjectId: plan.id, data: { code: plan.code } }, tx)
+      const plan = await this.d.repo.createPlan({ product, code: input.code, name: input.name, description: input.description ?? null, entitlements: { limits: input.limits ?? {}, features: input.features ?? [] }, status: 'ACTIVE' }, tx)
+      await this.d.repo.audit({ actorType: 'ADMIN', actorId: actor, action: 'plan.created', subjectType: 'plan', subjectId: plan.id, data: { code: plan.code, product } }, tx)
       return plan
     })
   }
@@ -102,6 +108,19 @@ export class CatalogService {
     if (patch.refreshSeconds !== undefined && !n(patch.refreshSeconds, 60, 86400)) throw new DomainError('VALIDATION', 'refreshSeconds out of range')
     if (patch.openOrdersGraceSeconds !== undefined && !n(patch.openOrdersGraceSeconds, 0, 86400)) throw new DomainError('VALIDATION', 'openOrdersGraceSeconds out of range')
     if (patch.checkoutExpirationMinutes !== undefined && !n(patch.checkoutExpirationMinutes, 5, 1440)) throw new DomainError('VALIDATION', 'checkoutExpirationMinutes out of range')
+    if (patch.trialPlanCodeByProduct !== undefined) {
+      const entries = Object.entries(patch.trialPlanCodeByProduct)
+      if (entries.some(([key]) => !isProduct(key) || key === 'POS')) throw new DomainError('VALIDATION', 'trialPlanCodeByProduct keys must be non-POS products (POS uses trialPlanCode)')
+      for (const [key, code] of entries) {
+        if (code === null) continue
+        const plan = await this.d.repo.findPlanByCode(code)
+        if (plan === null || plan.product !== key) throw new DomainError('VALIDATION', `trial plan ${String(code)} is not a ${key} plan`)
+      }
+    }
+    if (patch.trialDaysByProduct !== undefined) {
+      const entries = Object.entries(patch.trialDaysByProduct)
+      if (entries.some(([key, days]) => !isProduct(key) || !n(days, 0, 90))) throw new DomainError('VALIDATION', 'trialDaysByProduct needs known products and 0..90 days')
+    }
     if (patch.timezone !== undefined && !Intl.supportedValuesOf('timeZone').includes(patch.timezone)) throw new DomainError('VALIDATION', 'unknown timezone')
     await this.d.uow.run(async tx => {
       await this.d.repo.updateSettings(patch, actor, tx)

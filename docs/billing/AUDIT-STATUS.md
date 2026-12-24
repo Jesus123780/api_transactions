@@ -21,7 +21,7 @@
 
 ## Pendiente (fuera del alcance local o requiere autorización)
 - Rotar las credenciales comprometidas (responsable: usuario).
-- Probar contra el sandbox de Wompi con credenciales nuevas. Wompi no ofrece búsqueda por referencia: la recuperación es manual con `/admin/payments/sync`.
+- Sandbox de Wompi probado el 2026-12-24 (ver `PAYMENTS.md`); falta recibir un evento real por webhook.
 - Rate limiting en el borde.
 - Identidad individual de los administradores.
 - Vulnerabilidades de desarrollo: `npm audit`, solo dependencias transitivas de lint y test; producción solo tiene `uuid` moderada vía sequelize.

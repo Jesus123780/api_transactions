@@ -64,6 +64,9 @@ export class CheckoutService {
       if (priceId == null) throw new DomainError('VALIDATION', 'priceId is required')
       const price = await this.d.repo.findPrice(priceId, tx)
       if (price === null || price.status !== 'PUBLISHED') throw new DomainError('PRICE_NOT_AVAILABLE', 'price not available')
+      const pricePlan = await this.d.repo.findPlan(price.planId, tx)
+      // A store only buys plans of its own product (a parking lot cannot pay for a POS plan).
+      if (pricePlan === null || pricePlan.product !== store.product) throw new DomainError('PRICE_NOT_AVAILABLE', 'price not available for this store')
       if (!provider.capabilities.currencies.includes(price.currency)) throw new DomainError('CURRENCY_NOT_SUPPORTED', 'currency not supported by provider')
 
       let obligation: ObligationRecord | null = await this.d.repo.findOpenObligation(sub.id, tx, true)

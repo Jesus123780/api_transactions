@@ -47,6 +47,7 @@ export const defineBillingModels = (s: Sequelize): BillingModels => {
     Store: d('Store', {
       id: uuidPk,
       ownerId: DataTypes.UUID,
+      product: DataTypes.TEXT,
       localStoreId: DataTypes.TEXT,
       name: DataTypes.TEXT,
       adminHold: DataTypes.BOOLEAN,
@@ -67,7 +68,7 @@ export const defineBillingModels = (s: Sequelize): BillingModels => {
       lastSeenAt: ts()
     }, 'installations'),
     UsedToken: d('UsedToken', { jti: { type: DataTypes.TEXT, primaryKey: true }, expiresAt: ts(false) }, 'used_token_ids'),
-    Plan: d('Plan', { id: uuidPk, code: DataTypes.TEXT, name: DataTypes.TEXT, description: DataTypes.TEXT, entitlements: DataTypes.JSONB, status: DataTypes.TEXT, createdAt: ts(), updatedAt: ts() }, 'plans'),
+    Plan: d('Plan', { id: uuidPk, product: DataTypes.TEXT, code: DataTypes.TEXT, name: DataTypes.TEXT, description: DataTypes.TEXT, entitlements: DataTypes.JSONB, status: DataTypes.TEXT, createdAt: ts(), updatedAt: ts() }, 'plans'),
     Price: d('Price', {
       id: uuidPk,
       planId: DataTypes.UUID,

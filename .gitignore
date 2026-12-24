@@ -18,3 +18,10 @@ tokenizedCardId.json
 
 # OS / editor
 .DS_Store
+
+# Sandbox local de billing (npm run sandbox)
+.sandbox/
+.sandbox-wompi/
+
+# Llaves de proveedores en texto plano
+wompi_keys*

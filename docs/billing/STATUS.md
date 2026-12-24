@@ -17,7 +17,7 @@ El backend central de cobros (este repositorio) está completo y probado. El POS
 | Catálogo: planes y precios versionados (mensual, anual, N meses) | Hecho | `use-cases/catalog.ts` |
 | Prueba gratis por tienda (una sola vez) | Hecho | `use-cases/subscriptions.ts` |
 | Suscripción, periodos y estados de acceso (zona horaria de Bogotá) | Hecho | `domain/subscription.ts`, `domain/calendar.ts` |
-| Checkout idempotente con Wompi (Checkout Web y firma de integridad) | Hecho; **sin probar en sandbox real** | `use-cases/checkout.ts`, `infrastructure/payments/wompi/` |
+| Checkout idempotente con Wompi (Checkout Web y firma de integridad) | Hecho; probado en el sandbox real (§6) | `use-cases/checkout.ts`, `infrastructure/payments/wompi/` |
 | Webhooks: bandeja durable y verificación contra el proveedor | Hecho | `use-cases/payments.ts` |
 | Aplicación exactamente una vez, reversos e incidencias conciliables | Hecho | `use-cases/payments.ts`, `use-cases/incidents.ts` |
 | Conciliación de pagos perdidos y scheduler (vencimientos, recordatorios, outbox) | Hecho | `use-cases/scheduler.ts` |
@@ -52,7 +52,6 @@ El backend central de cobros (este repositorio) está completo y probado. El POS
 
 Tareas que dependen del responsable (bloquean producción):
 - Rotar las credenciales que estaban en `.env`, `.env.development` y `tokenizedCardId.json`. Siguen en el historial de Git.
-- Credenciales nuevas del sandbox de Wompi y una prueba real de punta a punta.
 - Llaves de producción (firma de permisos, sesión, token de admin) en un gestor de secretos.
 - Autorizar commit, push y PR de esta rama.
 
@@ -81,3 +80,42 @@ npx jest --runInBand          # levanta un PostgreSQL efímero (PG 17 de Homebre
 - Variables de entorno: `CONFIG.md`. No usar las credenciales antiguas.
 - Contratos para el POS: `POS-CONTRACT.md`. Plan por pasos: `INTEGRATION-PLAN.md`.
 - Al terminar cada fase, actualizar este archivo.
+
+## 4. Avance 2026-12-17: cobro desde /setup del POS (sin commit)
+
+Hecho:
+- **api_transactions** (rama feat/billing-products): ajuste `trialDaysByProduct` (POS = 5 días; migración `20261219000001`). Catálogo POS en `POS-CATALOG.md`: un plan «Todo incluido», $29.900/mes o $299.000/año. Pruebas: 14 suites, 131 tests.
+- **front-back-server** (feat/store-setup), módulo `src/modules/licensing`:
+  - identidad Ed25519 por comercio, cliente de billing sobre http (el empaquetado usa Node 16), permiso verificado offline;
+  - tabla pública `license_states`;
+  - GraphQL `licenseStatus`/`licensePlans`/`startLicenseCheckout`/`licenseCheckoutAttempt`/`refreshLicense`;
+  - activación vía broker con propósito `LICENSE_ENROLL` (solo propietario);
+  - candado en `registerSalesStore`, `openTableSession` y `savePendingSale` nuevo.
+- **front-admin-storev2**: tarjeta «Tu plan» en `/setup` (`container/setup/subscription`): activar prueba, elegir plan, pagar en la pasarela y consultar el estado hasta la aprobación.
+
+Pendiente:
+1. Publicar el catálogo POS en staging (script en `POS-CATALOG.md`) y configurar las variables `POS_BILLING_*` y `POS_LICENSING_MODE` del POS.
+2. E2E real: login de Google vía broker y pago en el sandbox de Wompi. Requieren al usuario.
+3. Banner global de «ventas en pausa» fuera de /setup; la venta bloqueada ya devuelve el mensaje.
+4. Abrir la URL de pago en Electron: verificar setWindowOpenHandler o shell.openExternal.
+5. Prueba de controlador para `LICENSE_ENROLL` en `identityComplete`.
+6. Comercios existentes: al activar ENFORCE quedan bloqueados hasta activar la prueba. Decidir si se les da cortesía (PLAN §migración).
+
+## 5. Avance 2026-12-21: página `/planes` del POS (sin commit)
+
+- **Decisión:** el «plan gratis» es la prueba de 5 días; no hay plan gratuito permanente. Se mantiene un solo plan.
+- **front-admin-storev2:** `src/container/plans` (página), `setup/subscription/useSubscription.ts` (lógica compartida con la tarjeta de `/setup`).
+- El propietario sin licencia activada va a `/planes` al entrar (una vez por sesión); al activar la prueba sigue a `/setup` o al panel. Con licencia activada no se redirige.
+- El intento de pago en curso se guarda en localStorage (24 h): recargar o cambiar de página ya no permite pagar dos veces.
+- Pendiente: probar con billing real (Google y Wompi sandbox). La revisión visual se hizo con datos simulados.
+
+## 6. Avance 2026-12-24: Wompi sandbox real (sin commit)
+
+- Llaves de prueba recibidas. Se leen de `WOMPI_KEYS_FILE` (por defecto `../front-admin-storev2/wompi_keys.md`); nunca se versionan.
+- `npm run sandbox:wompi` levanta billing con Wompi real, base propia en `.sandbox-wompi` y los catálogos POS y PARKING. `npm run sandbox:wompi:check` verifica el flujo completo por HTTP. Resultado: en verde.
+- Nuevo: `findByReference` en el adaptador (recupera pagos con webhook perdido) y rechazo de `CHECKOUT_REDIRECT_URL` local con Wompi. Pruebas: 14 suites, 133 en verde.
+
+Siguiente paso:
+1. Probar desde el POS: variables de `.sandbox-wompi/pos.env` en front-back-server. Con login de Google, el sandbox necesita `SANDBOX_IDENTITY_ISSUER` (URL del broker) y `SANDBOX_IDENTITY_PUBLIC_KEY_PATH` (PEM público del broker, el mismo de `AUTH_BROKER_SIGNING_PUBLIC_KEY`).
+2. Webhook real con una URL https pública (ver `PAYMENTS.md`).
+3. **Bloqueante para cobrar de verdad:** desplegar billing (PostgreSQL gestionado, llaves en un gestor de secretos, URL https) y definir la página de retorno. Depende del responsable: dónde se aloja.

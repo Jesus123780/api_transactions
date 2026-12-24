@@ -3,6 +3,7 @@ import { type LinkScope, type OwnerPermission, type OwnerPrincipal, principalCov
 import { type BillingDeps } from '../context'
 import { type InstallationRecord, type OwnerRecord, type StoreRecord, type Tx } from '../ports/repositories'
 import { type ExternalIdentity } from '../ports/services'
+import { type Product } from '../../domain/product'
 import { resolvePlanFor } from './plan-resolution'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -15,6 +16,8 @@ export interface EnrollInput {
   devicePublicKey: string
   deviceProof: string
   store: { storeId: string } | { localStoreId: string, name: string }
+  /** Application of the installation. Defaults to POS (existing clients do not send it). */
+  product?: Product
 }
 
 /** Owners, stores and devices. Ownership is proven by the external identity, never by local ids. */
@@ -144,17 +147,20 @@ export class AccountService {
     }
     if (!await this.d.repo.consumeTokenId(`dev:${p.jti}`, new Date((p.exp as number) * 1000))) throw new AuthenticationError('device proof already used')
 
+    const product: Product = input.product ?? 'POS'
     return await this.d.uow.run(async tx => {
       const owner = await this.upsertOwner(identity, tx)
       let store: StoreRecord | null
       if ('storeId' in input.store) {
         store = await this.d.repo.findStore(input.store.storeId, tx, true)
         if (store === null || store.ownerId !== owner.id) throw new DomainError('STORE_NOT_FOUND', 'store not found')
+        // A parking installation never joins a POS store (and vice versa): plans and trials are per product.
+        if (store.product !== product) throw new DomainError('PRODUCT_MISMATCH', 'store belongs to another product')
       } else {
         const localId = input.store.localStoreId.trim()
         if (localId === '' || localId.length > 64) throw new DomainError('VALIDATION', 'invalid localStoreId')
-        store = await this.d.repo.findStoreByLocalId(owner.id, localId, tx) ??
-          await this.d.repo.createStore({ ownerId: owner.id, localStoreId: localId, name: input.store.name.slice(0, 120) }, tx)
+        store = await this.d.repo.findStoreByLocalId(owner.id, product, localId, tx) ??
+          await this.d.repo.createStore({ ownerId: owner.id, product, localStoreId: localId, name: input.store.name.slice(0, 120) }, tx)
         store = await this.d.repo.findStore(store.id, tx, true)
         if (store === null) throw new DomainError('STORE_NOT_FOUND', 'store not found')
       }
@@ -173,7 +179,7 @@ export class AccountService {
       }
       await this.d.repo.upsertInstallation({ installationId: input.installationId, storeId: store.id, publicKeyPem }, tx)
       await this.d.repo.bumpEntitlementSeq(store.id, tx)
-      await this.d.repo.audit({ actorType: 'OWNER', actorId: owner.id, action: existing === null ? 'installation.enrolled' : 'installation.reenrolled', subjectType: 'store', subjectId: store.id, data: { installationId: input.installationId } }, tx)
+      await this.d.repo.audit({ actorType: 'OWNER', actorId: owner.id, action: existing === null ? 'installation.enrolled' : 'installation.reenrolled', subjectType: 'store', subjectId: store.id, data: { installationId: input.installationId, product } }, tx)
       return { ownerId: owner.id, storeId: store.id, installationId: input.installationId }
     })
   }

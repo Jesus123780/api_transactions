@@ -72,7 +72,7 @@ export class SubscriptionService {
       // A store that already paid (e.g. migrated merchant) does not get a trial.
       if (sub !== null && sub.paidSeq > 0) return { trial: null, created: false }
       const settings = await this.d.repo.getSettings(tx)
-      const endsAt = addCalendarDays(now, settings.trialDays, settings.timezone)
+      const endsAt = addCalendarDays(now, settings.trialDaysByProduct[store.product] ?? settings.trialDays, settings.timezone)
       const { trial, created } = await this.d.repo.insertTrialIfAbsent({ storeId: store.id, startedAt: now, endsAt, installationId: installation.installationId }, tx)
       const s = sub ?? await this.d.repo.createSubscription(store.id, 'TRIALING', settings.defaultGraceDays, tx)
       if (s.status !== 'TRIALING') await this.d.repo.saveSubscription({ ...s, status: 'TRIALING' }, tx)
@@ -134,6 +134,8 @@ export class SubscriptionService {
       await this.lockOwnedStore(ownerId, storeId, tx)
       const price = await this.d.repo.findPrice(priceId, tx)
       if (price === null || price.status !== 'PUBLISHED') throw new DomainError('PRICE_NOT_AVAILABLE', 'price not available')
+      const [store, pricePlan] = await Promise.all([this.d.repo.findStore(storeId, tx), this.d.repo.findPlan(price.planId, tx)])
+      if (store === null || pricePlan === null || pricePlan.product !== store.product) throw new DomainError('PRICE_NOT_AVAILABLE', 'price not available for this store')
       const sub = await this.d.repo.findSubscriptionByStore(storeId, tx, true)
       if (sub === null) throw new DomainError('SUBSCRIPTION_NOT_FOUND', 'subscription not found')
       if (await this.d.repo.findPendingChange(sub.id, tx) !== null) throw new DomainError('CHANGE_ALREADY_SCHEDULED', 'a change is already scheduled')
