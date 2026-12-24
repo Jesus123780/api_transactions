@@ -119,3 +119,18 @@ Siguiente paso:
 1. Probar desde el POS: variables de `.sandbox-wompi/pos.env` en front-back-server. Con login de Google, el sandbox necesita `SANDBOX_IDENTITY_ISSUER` (URL del broker) y `SANDBOX_IDENTITY_PUBLIC_KEY_PATH` (PEM público del broker, el mismo de `AUTH_BROKER_SIGNING_PUBLIC_KEY`).
 2. Webhook real con una URL https pública (ver `PAYMENTS.md`).
 3. **Bloqueante para cobrar de verdad:** desplegar billing (PostgreSQL gestionado, llaves en un gestor de secretos, URL https) y definir la página de retorno. Depende del responsable: dónde se aloja.
+
+## 7. Despliegue de staging en Render (2026-12-24)
+
+- Rama `feat/billing-products` subida a GitHub (repositorio público).
+- PostgreSQL `billing-staging` creado: plan gratis, versión 17, Oregon. **Caduca el 2027-01-23.**
+- Servicio web `pos-billing-staging`: **activo** en `https://pos-billing-staging.onrender.com`. Node, plan gratis, compilación `npm ci --include=dev && npm run build`, arranque `npm run db:migrate && npm start`, salud `/health`.
+- Llaves y variables en `.secrets/render-staging/` (ignorado por Git). Las pega el responsable.
+
+Hecho: despliegue, migraciones y catálogo POS publicado.
+
+URL de eventos registrada en Wompi (pruebas): `https://pos-billing-staging.onrender.com/api/v1/billing/webhooks/wompi`. Retorno del pago: `GET /pago`.
+
+- 2026-12-24: webhook real de Wompi (pruebas) recibido y validado en staging (HTTP 200, firma correcta). `GET /pago` creada (`src/server/payment-return.ts`). POS local contra staging: `.secrets/render-staging/pos.env` (modo `OBSERVE`).
+- 2026-12-24, correcciones en el POS (sin commit): elegir un precio en la primera visita activa y sigue al pago; un intento que billing no conoce (`NOT_FOUND`) deja de bloquear los botones; pagado durante la prueba (`TRIALING` con cobertura) ya no ofrece pagar otra vez.
+- 2026-12-24 22:41 UTC, pago completo verificado en staging desde el POS (Wompi pruebas, mensual 2.990.000 centavos): webhook 200, 1 intento APPROVED, 1 obligación PAID, 1 recibo, periodo 2026-12-29 → 2027-01-29 (empieza al terminar la prueba), sin incidencias. Pendiente: `POS_BILLING_*` en `desktop-env.cjs` del POS, llaves de producción y planes de pago en Render.

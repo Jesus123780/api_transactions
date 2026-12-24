@@ -24,7 +24,7 @@ Validado contra el sandbox real el 2026-12-24 con `npm run sandbox:wompi` y `npm
 - El adaptador no usa `/merchants/{key}` (deprecado). Para el token de aceptación: `GET /merchants/info` con `x-merchant-public-key`; cada token sirve una sola vez.
 
 Pendiente antes de producción:
-1. Recibir un evento real (checksum y `X-Event-Checksum`). Requiere una URL https pública: `SANDBOX_PUBLIC_URL=https://… npm run sandbox:wompi` y registrar `<URL>/api/v1/billing/webhooks/wompi` en el panel de Wompi (la URL de eventos es distinta por ambiente).
+1. ~~Recibir un evento real~~ Hecho el 2026-12-24 en staging: checksum y `X-Event-Checksum` correctos.
 2. Retorno del navegador con `redirect-url` pública, y la página que lo recibe.
 3. Pagos que quedan `PENDING` (PSE, Nequi) y anulaciones.
 

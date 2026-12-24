@@ -7,6 +7,7 @@ import { buildOpenApi } from '../docs/openapi'
 import { type BillingServices } from '../modules/billing/main/container'
 import { billingRouter } from '../modules/billing/interfaces/http/routes'
 import { errorHandler } from '../modules/billing/interfaces/http/middleware'
+import { paymentReturnPage } from './payment-return'
 
 export interface AppOptions {
   billing: BillingServices
@@ -35,6 +36,7 @@ export const createApp = (o: AppOptions): Express => {
   })
 
   app.get('/health', (_req, res) => { res.json({ status: 'ok' }) })
+  app.get('/pago', paymentReturnPage)
   if (o.docsEnabled) {
     const spec = buildOpenApi()
     app.get('/docs/openapi.json', (_req, res) => { res.json(spec) })
