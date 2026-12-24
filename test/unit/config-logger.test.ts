@@ -36,6 +36,13 @@ describe('environment validation', () => {
     }
   })
 
+  it('wompi rejects a loopback redirect (its checkout answers 403)', () => {
+    expect(loadEnv({ ...base, ...wompi }).WOMPI_ENV).toBe('sandbox')
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+      expect(() => loadEnv({ ...base, ...wompi, CHECKOUT_REDIRECT_URL: `http://${host}:4900/return` })).toThrow(/CHECKOUT_REDIRECT_URL/)
+    }
+  })
+
   it('production requires TLS verification, CORS origins and forbids the fake provider', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/verify-full.*fake.*CORS/)
   })

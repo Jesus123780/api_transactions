@@ -95,6 +95,8 @@ export const loadEnv = (source: NodeJS.ProcessEnv = process.env): Env => {
       if (!(env.WOMPI_PRIVATE_KEY ?? '').startsWith(p.prv)) problems.push('WOMPI_PRIVATE_KEY does not match WOMPI_ENV')
       if (!(env.WOMPI_INTEGRITY_SECRET ?? '').startsWith(p.integrity)) problems.push('WOMPI_INTEGRITY_SECRET does not match WOMPI_ENV')
       if (!(env.WOMPI_EVENTS_SECRET ?? '').startsWith(p.events)) problems.push('WOMPI_EVENTS_SECRET does not match WOMPI_ENV')
+      // Wompi's checkout answers 403 when redirect-url points to a loopback host.
+      if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(env.CHECKOUT_REDIRECT_URL).hostname)) problems.push('CHECKOUT_REDIRECT_URL cannot be a loopback address with wompi')
       if (env.NODE_ENV !== 'production' && env.WOMPI_ENV === 'production') problems.push('production Wompi keys are only allowed with NODE_ENV=production')
     }
   }

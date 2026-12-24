@@ -80,6 +80,23 @@ export class WompiEvents implements PaymentEventsPort {
   }
 }
 
+/** Validated provider transaction, or null when the payload is not a transaction this adapter understands. */
+const toTransaction = (d: Record<string, any> | null | undefined): ProviderTransaction | null => {
+  const status = STATUS[String(d?.status)]
+  if (d == null || status === undefined || typeof d.reference !== 'string') return null
+  const amount = Number(d.amount_in_cents)
+  if (!Number.isSafeInteger(amount)) return null
+  return {
+    providerTxId: String(d.id),
+    reference: d.reference,
+    status,
+    amountCents: amount,
+    currency: String(d.currency),
+    paymentMethodType: typeof d.payment_method_type === 'string' ? d.payment_method_type : null,
+    finalizedAt: typeof d.finalized_at === 'string' ? new Date(d.finalized_at) : null
+  }
+}
+
 export const createWompiProvider = (cfg: WompiConfig, fetchFn: FetchFn = fetch): PaymentProvider => {
   const http = async (path: string): Promise<Response> => {
     try {
@@ -123,20 +140,22 @@ export const createWompiProvider = (cfg: WompiConfig, fetchFn: FetchFn = fetch):
         if (res.status >= 500 || res.status === 429) throw new ProviderUnavailableError(`wompi status ${res.status}`)
         if (!res.ok) throw new ProviderUnavailableError(`wompi rejected lookup (${res.status})`)
         const body = await res.json() as { data?: Record<string, any> }
-        const d = body.data
-        const status = STATUS[String(d?.status)]
-        if (d === undefined || status === undefined || typeof d.reference !== 'string') throw new ProviderUnavailableError('unexpected wompi response')
-        const amount = Number(d.amount_in_cents)
-        if (!Number.isSafeInteger(amount)) throw new ProviderUnavailableError('unexpected wompi amount')
-        return {
-          providerTxId: String(d.id),
-          reference: d.reference,
-          status,
-          amountCents: amount,
-          currency: String(d.currency),
-          paymentMethodType: typeof d.payment_method_type === 'string' ? d.payment_method_type : null,
-          finalizedAt: typeof d.finalized_at === 'string' ? new Date(d.finalized_at) : null
-        }
+        const t = toTransaction(body.data)
+        if (t === null) throw new ProviderUnavailableError('unexpected wompi response')
+        return t
+      },
+      /**
+       * GET /v1/transactions?reference= works (sandbox, verified 2026-12-24) but Wompi does not document it.
+       * It only backs reconciliation when the webhook was lost, so a withdrawn endpoint (400/404/422) means
+       * "nothing found" and the attempt follows its normal 24 h window instead of failing the task forever.
+       */
+      async findByReference (reference: string): Promise<ProviderTransaction[]> {
+        const res = await http(`/transactions?reference=${encodeURIComponent(reference)}`)
+        if ([400, 404, 422].includes(res.status)) return []
+        if (!res.ok) throw new ProviderUnavailableError(`wompi status ${res.status}`)
+        const body = await res.json() as { data?: unknown }
+        if (!Array.isArray(body.data)) return []
+        return (body.data as Array<Record<string, any> | null>).map(d => toTransaction(d)).filter((t): t is ProviderTransaction => t !== null && t.reference === reference)
       }
     },
     events: new WompiEvents(cfg.eventsSecret, cfg.environment)

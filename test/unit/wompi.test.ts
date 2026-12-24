@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createWompiProvider, WompiEvents, wompiIntegritySignature } from '../../src/modules/billing/infrastructure/payments/wompi/wompi-provider'
 import { ProviderSignatureError, ProviderUnavailableError } from '../../src/modules/billing/application/ports/services'
 
-/** Simulated responses only: no Wompi sandbox call is made (credentials pending rotation). */
+/** Simulated responses only. The real sandbox is exercised by `npm run sandbox:wompi:check`. */
 const cfg = {
   environment: 'sandbox' as const,
   apiBase: 'https://sandbox.wompi.co/v1',
@@ -84,5 +84,19 @@ describe('Wompi transaction lookup (mocked HTTP)', () => {
     await expect(createWompiProvider(cfg, async () => { throw new Error('timeout') }).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
     await expect(createWompiProvider(cfg, async () => new Response(JSON.stringify({ data: { status: 'WEIRD' } }), { status: 200 })).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
     expect(await createWompiProvider(cfg, async () => { throw new Error('must not be called') }).query.getTransaction('../etc')).toBeNull()
+  })
+
+  it('finds by reference: exact matches only; a withdrawn endpoint is "not found", an outage is retried', async () => {
+    const tx = (over: Record<string, unknown>): Record<string, unknown> => ({ id: 'tx-1', reference: 'SUB-1-a_b', status: 'APPROVED', amount_in_cents: 100, currency: 'COP', ...over })
+    const find = async (res: () => Response): Promise<unknown> => await createWompiProvider(cfg, async (url) => {
+      expect(url).toBe('https://sandbox.wompi.co/v1/transactions?reference=SUB-1-a_b')
+      return res()
+    }).query.findByReference?.('SUB-1-a_b')
+    const ok = (data: unknown) => () => new Response(JSON.stringify({ data }), { status: 200 })
+    expect(await find(ok([tx({}), tx({ id: 'tx-2', reference: 'OTHER' }), tx({ id: 'tx-3', status: 'WEIRD' })]))).toEqual([expect.objectContaining({ providerTxId: 'tx-1', status: 'APPROVED', amountCents: 100 })])
+    expect(await find(ok([]))).toEqual([])
+    expect(await find(() => new Response('{}', { status: 404 }))).toEqual([])
+    await expect(find(() => new Response('{}', { status: 401 }))).rejects.toBeInstanceOf(ProviderUnavailableError)
+    await expect(find(() => new Response('{}', { status: 503 }))).rejects.toBeInstanceOf(ProviderUnavailableError)
   })
 })
