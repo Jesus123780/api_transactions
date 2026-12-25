@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { addSeconds } from '../../domain/calendar'
 import { DomainError } from '../../domain/errors'
-import { isAttemptOpen, isAwaitingProviderResult } from '../../domain/payment'
+import { isAttemptOpen, isAwaitingProviderResult, isLinkClosing } from '../../domain/payment'
 import { planPaidPeriod, type PriceSnapshot } from '../../domain/subscription'
 import { type BillingDeps } from '../context'
 import { type AttemptRecord, type ObligationRecord, type PriceRecord, type Tx } from '../ports/repositories'
@@ -50,6 +50,8 @@ export class CheckoutService {
     const providerName = input.provider ?? this.d.config.defaultProvider
     const provider = this.d.providers.get(providerName)
     if (!provider.capabilities.checkout) throw new DomainError('PROVIDER_NOT_AVAILABLE', 'provider does not support checkout')
+    const askedAt = this.d.clock.now()
+    await this.settleEarlier(ownerId, storeId)
     const now = this.d.clock.now()
 
     return await this.d.uow.run(async tx => {
@@ -75,6 +77,7 @@ export class CheckoutService {
         const uncertain = attempts.find(a => isAwaitingProviderResult(a))
         // Uncertain outcome (a provider transaction exists but is not final): reconcile before charging again.
         if (uncertain !== undefined) throw new DomainError('PAYMENT_IN_PROGRESS', 'a payment is being processed; wait for its result')
+        if (attempts.some(a => isLinkClosing(a, now, askedAt))) throw new DomainError('PAYMENT_IN_PROGRESS', 'the previous link just ended; its result is being checked')
         const live = attempts.find(a => isAttemptOpen(a.status) && a.expiresAt.getTime() > now.getTime() && a.provider === providerName)
         if (obligation.priceId === price.id && live !== undefined) {
           return await this.result(live, obligation, sub, now, settings.timezone, tx)
@@ -120,6 +123,16 @@ export class CheckoutService {
     })
   }
 
+  /** Outside the transaction: provider calls never run while holding locks. */
+  private async settleEarlier (ownerId: string, storeId: string): Promise<void> {
+    const store = await this.d.repo.findStore(storeId)
+    if (store === null || store.ownerId !== ownerId) throw new DomainError('STORE_NOT_FOUND', 'store not found')
+    const sub = await this.d.repo.findSubscriptionByStore(storeId)
+    const open = sub === null ? null : await this.d.repo.findOpenObligation(sub.id)
+    // Paying again here would buy the following period without the buyer knowing the first one went through.
+    if (open !== null && await this.payments.settleEarlierAttempts(open.id)) throw new DomainError('PAYMENT_ALREADY_APPROVED', 'an earlier payment was just confirmed')
+  }
+
   private async result (attempt: AttemptRecord, obligation: ObligationRecord, sub: Parameters<typeof planPaidPeriod>[0]['sub'], now: Date, zone: string, tx: Tx): Promise<CheckoutResult> {
     const trial = await this.d.repo.findTrial(sub.storeId, tx)
     const expected = planPaidPeriod({ sub, trial, interval: obligation.priceSnapshot.interval, approvedAt: now, zone })
@@ -143,7 +156,7 @@ export class CheckoutService {
    * the server verifies it with the provider (private credentials) before crediting anything.
    */
   /** `onlyStoreId` restricts store-bound owner sessions (portal links) to their store. */
-  async getAttempt (ownerId: string, attemptId: string, providerTxId?: string, onlyStoreId: string | null = null): Promise<{ attemptId: string, status: AttemptRecord['status'], obligationStatus: string, storeId: string, coverageEndsAt: string | null }> {
+  async getAttempt (ownerId: string, attemptId: string, providerTxId?: string, onlyStoreId: string | null = null): Promise<{ attemptId: string, status: AttemptRecord['status'], obligationStatus: string, storeId: string, coverageEndsAt: string | null, expiresAt: string }> {
     let attempt = await this.d.repo.findAttempt(attemptId)
     if (attempt === null || (onlyStoreId !== null && attempt.storeId !== onlyStoreId)) throw new DomainError('NOT_FOUND', 'attempt not found')
     const store = await this.d.repo.findStore(attempt.storeId)
@@ -151,10 +164,13 @@ export class CheckoutService {
     if (providerTxId !== undefined && providerTxId !== '' && isAttemptOpen(attempt.status)) {
       await this.payments.syncTransaction(attempt.provider, providerTxId, attempt.reference)
       attempt = await this.d.repo.findAttempt(attemptId) ?? attempt
+    } else if (isAttemptOpen(attempt.status)) {
+      await this.payments.refreshForBuyer(attemptId)
+      attempt = await this.d.repo.findAttempt(attemptId) ?? attempt
     }
     const obligation = await this.d.repo.findObligation(attempt.obligationId)
     const sub = await this.d.repo.findSubscriptionByStore(attempt.storeId)
-    return { attemptId, status: attempt.status, obligationStatus: obligation?.status ?? 'UNKNOWN', storeId: attempt.storeId, coverageEndsAt: sub?.coverageEndsAt?.toISOString() ?? null }
+    return { attemptId, status: attempt.status, obligationStatus: obligation?.status ?? 'UNKNOWN', storeId: attempt.storeId, coverageEndsAt: sub?.coverageEndsAt?.toISOString() ?? null, expiresAt: attempt.expiresAt.toISOString() }
   }
 
   async listReceipts (storeId: string): ReturnType<BillingDeps['repo']['listReceipts']> {

@@ -13,6 +13,10 @@ Cada concepto es una entidad separada: obligación (periodo a cobrar), intento d
 - Resultado incierto (transacción en curso): responde 409 `PAYMENT_IN_PROGRESS`. La conciliación consulta cada 2 min durante 30 min y luego cada hora hasta 24 h.
   - Si no hay id de transacción (se perdieron el webhook y el retorno del navegador), la consulta se hace por referencia (`PaymentQueryPort.findByReference`), si el proveedor la ofrece. Wompi la ofrece sin documentarla (ver abajo). Si no responde, soporte usa `POST /admin/payments/sync` con el id que aparece en el comprobante del cliente.
   - Al cerrar la ventana de 24 h, el intento pasa a `EXPIRED` (sin transacción) o a `UNKNOWN`, con un incidente `UNRESOLVED_ATTEMPT`. `UNKNOWN` ya no bloquea nuevos cobros, y si el pago aparece después se aplica o se registra como excedente.
+- Enlace vencido sin pago: 2 min después de `expiresAt`, si la consulta por referencia responde sin transacciones, el intento pasa a `EXPIRED` sin esperar las 24 h. Si el proveedor no responde o no ofrece la consulta, sigue abierto. Una aprobación posterior se acredita igual.
+- Mientras el dueño espera (`GET /owner/checkout-attempts/{id}`), billing consulta al proveedor en el momento, como máximo cada 8 s por intento. Si el proveedor no responde, devuelve el estado guardado.
+- Antes de crear otro enlace se consultan los tres últimos intentos de la obligación: si uno ya está pagado se acredita y responde 409 `PAYMENT_ALREADY_APPROVED`; si el proveedor no responde, 503 y no se crea nada. En los 2 min siguientes al vencimiento responde `PAYMENT_IN_PROGRESS`.
+- Modelo: `formal/checkout-expiry.tla.ts` (una obligación, dos enlaces del mismo precio, una transacción por enlace). Deja fuera el cambio de precio con un enlace vivo, los reintentos tras un rechazo y los bloqueos SQL reales.
 - Si no se puede generar la firma de integridad, la transacción de base de datos se revierte y la respuesta es 502. No queda ningún intento creado.
 - `Idempotency-Key` es obligatorio en el checkout.
 

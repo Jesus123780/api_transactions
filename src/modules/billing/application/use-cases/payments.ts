@@ -1,10 +1,10 @@
 import { addSeconds } from '../../domain/calendar'
 import { DomainError } from '../../domain/errors'
-import { canTransitionTx, isAttemptOpen, mayStillBePaid, mergeAttemptStatus } from '../../domain/payment'
+import { canTransitionTx, CHECKOUT_EXPIRY_GRACE_SECONDS, isAttemptOpen, isExpiredUnpaid, mayStillBePaid, mergeAttemptStatus } from '../../domain/payment'
 import { planPaidPeriod, type SubscriptionState, withPaidPeriod, withReversedPeriod } from '../../domain/subscription'
 import { type BillingDeps } from '../context'
 import { type ApplicationRecord, type AttemptRecord, type IncidentKind, type ObligationRecord, type ProviderTxRecord, type Tx } from '../ports/repositories'
-import { type ProviderTransaction, ProviderSignatureError } from '../ports/services'
+import { type ProviderTransaction, ProviderSignatureError, ProviderUnavailableError } from '../ports/services'
 import { persistSubscription } from './subscriptions'
 
 export type ApplyOutcome =
@@ -12,6 +12,10 @@ export type ApplyOutcome =
   | 'ORPHAN' | 'REVERSED' | 'STATUS_UPDATED' | 'IGNORED_STALE'
 
 export class WebhookRejectedError extends Error {}
+
+const LOOKUP_INTERVAL_MS = 8_000
+const MAX_TRACKED_LOOKUPS = 5_000
+const MAX_EARLIER_ATTEMPTS = 3
 
 /**
  * Payment processing: durable inbox, verification with the provider, and exactly-once application.
@@ -26,6 +30,9 @@ export class WebhookRejectedError extends Error {}
  * opens a conciliable incident; it is never refunded or credited without an explicit decision.
  */
 export class PaymentProcessor {
+  /** Last provider lookup per attempt made for a waiting buyer (per process: it only limits outgoing calls). */
+  private readonly lookups = new Map<string, number>()
+
   constructor (private readonly d: BillingDeps) {}
 
   /** Webhook entry: verify authenticity, store durably, acknowledge. Processing is asynchronous. */
@@ -214,14 +221,10 @@ export class PaymentProcessor {
     const now = this.d.clock.now()
     const attempt = await this.d.repo.findAttempt(attemptId)
     if (attempt === null || !isAttemptOpen(attempt.status)) return null
-    const provider = this.d.providers.get(attempt.provider)
     if (attempt.lastProviderTxId !== null) {
       await this.syncTransaction(attempt.provider, attempt.lastProviderTxId)
-    } else if (provider.query.findByReference !== undefined) {
-      // Webhook and browser return both lost: look the reference up (approval first, so it wins).
-      const found = await provider.query.findByReference(attempt.reference)
-      const ordered = [...found].sort((a, b) => Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED'))
-      for (const t of ordered) if (t.reference === attempt.reference) await this.applyProviderTransaction(attempt.provider, t)
+    } else if (await this.syncByReference(attempt) && isExpiredUnpaid(attempt, now)) {
+      await this.expireUnpaid(attempt)
     }
     const after = await this.d.repo.findAttempt(attemptId)
     if (after === null || !isAttemptOpen(after.status)) return null
@@ -233,7 +236,10 @@ export class PaymentProcessor {
       return null
     }
     const age = now.getTime() - after.createdAt.getTime()
-    const next = addSeconds(now, age < 30 * 60_000 ? 120 : 3600)
+    const linkEnd = addSeconds(after.expiresAt, CHECKOUT_EXPIRY_GRACE_SECONDS)
+    const regular = addSeconds(now, age < 30 * 60_000 ? 120 : 3600)
+    // One run right when the link ends: the buyer can choose a plan again without waiting for the hourly pass.
+    const next = linkEnd.getTime() > now.getTime() && linkEnd.getTime() < regular.getTime() ? linkEnd : regular
     return next.getTime() > windowEnd.getTime() ? windowEnd : next
   }
 
@@ -241,6 +247,65 @@ export class PaymentProcessor {
    * Without a provider transaction the attempt simply expired. With one that never became final we
    * cannot conclude: mark it UNKNOWN (it no longer blocks new payments) and open an incident.
    */
+  /** Looks the reference up at the provider (approval first, so it wins). False when the provider has no such lookup. */
+  private async syncByReference (attempt: AttemptRecord): Promise<boolean> {
+    const provider = this.d.providers.get(attempt.provider)
+    if (provider.query.findByReference === undefined) return false
+    const found = await provider.query.findByReference(attempt.reference)
+    const ordered = [...found].sort((a, b) => Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED'))
+    for (const t of ordered) {
+      // UNKNOWN is closed and under manual review: only a result may change it, never the same PENDING again.
+      if (t.reference !== attempt.reference || (attempt.status === 'UNKNOWN' && t.status === 'PENDING')) continue
+      await this.applyProviderTransaction(attempt.provider, t)
+    }
+    return true
+  }
+
+  /** The link ended and the provider knows no transaction. A late approval is still honoured (applyApproval). */
+  private async expireUnpaid (attempt: AttemptRecord): Promise<void> {
+    await this.d.uow.run(async tx => {
+      await this.d.repo.findStore(attempt.storeId, tx, true)
+      const a = await this.d.repo.findAttempt(attempt.id, tx, true)
+      // Re-read under lock: a webhook may have recorded a transaction since the lookup.
+      if (a === null || !isExpiredUnpaid(a, this.d.clock.now())) return
+      await this.d.repo.updateAttempt(a.id, { status: 'EXPIRED', nextReconcileAt: null }, tx)
+      await this.d.repo.cancelTasks('RECONCILE_ATTEMPT', a.id, tx)
+      await this.d.repo.audit({ actorType: 'SYSTEM', actorId: null, action: 'payment.checkout_expired', subjectType: 'attempt', subjectId: a.id, data: { expiresAt: a.expiresAt.toISOString() } }, tx)
+    })
+  }
+
+  /**
+   * A buyer is waiting for this attempt: ask the provider now instead of waiting for the webhook or the worker.
+   * At most one lookup every LOOKUP_INTERVAL_MS per attempt; a provider outage leaves the stored state.
+   */
+  async refreshForBuyer (attemptId: string): Promise<void> {
+    const now = this.d.clock.now().getTime()
+    const last = this.lookups.get(attemptId)
+    if (last !== undefined && Math.abs(now - last) < LOOKUP_INTERVAL_MS) return
+    if (this.lookups.size >= MAX_TRACKED_LOOKUPS) this.lookups.clear()
+    this.lookups.set(attemptId, now)
+    try {
+      await this.reconcileAttempt(attemptId)
+    } catch (e) {
+      if (!(e instanceof ProviderUnavailableError)) throw e
+      this.d.logger.error('buyer lookup failed', { attemptId, error: e })
+    }
+  }
+
+  /**
+   * Before a new link for the same obligation: earlier links may have been paid with the webhook lost (also one
+   * that was declined first and retried in the same page). Throws when the provider cannot answer: creating
+   * another link without knowing could charge twice. Returns true when an earlier link turned out to be paid.
+   */
+  async settleEarlierAttempts (obligationId: string): Promise<boolean> {
+    const attempts = (await this.d.repo.listAttempts(obligationId)).filter(a => a.status !== 'APPROVED' && a.status !== 'VOIDED').slice(-MAX_EARLIER_ATTEMPTS)
+    for (const a of attempts) {
+      if (a.lastProviderTxId !== null && isAttemptOpen(a.status)) await this.syncTransaction(a.provider, a.lastProviderTxId)
+      else await this.syncByReference(a)
+    }
+    return (await this.d.repo.findObligation(obligationId))?.status === 'PAID'
+  }
+
   private async closeReconcileWindow (attempt: AttemptRecord): Promise<void> {
     await this.d.uow.run(async tx => {
       await this.d.repo.findStore(attempt.storeId, tx, true)

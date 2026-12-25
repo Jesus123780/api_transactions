@@ -44,6 +44,20 @@ export const isAwaitingProviderResult = (a: AttemptView): boolean => isAttemptOp
 export const mayStillBePaid = (a: AttemptView, now: Date): boolean =>
   isAwaitingProviderResult(a) || (isAttemptOpen(a.status) && a.expiresAt.getTime() > now.getTime())
 
+/** Room for a payment sent in the last second of the link and for clock differences with the provider. */
+export const CHECKOUT_EXPIRY_GRACE_SECONDS = 120
+
+/** The link can no longer be opened and no provider transaction is known. Only valid right after asking the provider. */
+export const isExpiredUnpaid = (a: AttemptView, now: Date): boolean =>
+  isAttemptOpen(a.status) && a.lastProviderTxId === null && now.getTime() >= a.expiresAt.getTime() + CHECKOUT_EXPIRY_GRACE_SECONDS * 1000
+
+/**
+ * The link ended but "no payment" is not certain yet: the provider was asked (askedAt) before the end of the
+ * grace period, so a payment sent in the last second may not have been visible.
+ */
+export const isLinkClosing = (a: AttemptView, now: Date, askedAt: Date): boolean =>
+  isAttemptOpen(a.status) && a.lastProviderTxId === null && a.expiresAt.getTime() <= now.getTime() && !isExpiredUnpaid(a, askedAt)
+
 export interface Money { amountCents: number, currency: string }
 
 export const assertMoney = (m: Money): Money => {
