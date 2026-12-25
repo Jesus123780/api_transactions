@@ -7,7 +7,7 @@
  * `lookup1`/`expire1` and `settle2`/`create2` are split because another actor can act between the provider call and the lock.
  *
  * Bounds: one obligation, two links, one transaction per link. Out of the model: price change while a link is live
- * (it opens an incident by policy), declined retries, Wompi withdrawing the lookup by reference, real SQL locks.
+ * and declined retries (see checkout-retry.tla.ts), Wompi withdrawing the lookup by reference, real SQL locks.
  */
 type Clock = 'LIVE' | 'CLOSING' | 'CLOSED'
 type Provider = 'NONE' | 'SENT' | 'PENDING' | 'APPROVED'

@@ -171,5 +171,15 @@ describe('payment status rules', () => {
     expect(mergeAttemptStatus('APPROVED', 'DECLINED')).toBe('APPROVED')
     expect(mergeAttemptStatus('DECLINED', 'APPROVED')).toBe('APPROVED')
     expect(mergeAttemptStatus('CREATED', 'PENDING')).toBe('PENDING')
+    // Several transactions in one link: the set decides, not the order.
+    for (const refused of ['DECLINED', 'ERROR', 'VOIDED'] as const) {
+      expect(mergeAttemptStatus(refused, 'PENDING', [refused])).toBe('PENDING')
+      expect(mergeAttemptStatus('PENDING', refused, ['PENDING'])).toBe('PENDING')
+      expect(mergeAttemptStatus('APPROVED', refused, ['APPROVED'])).toBe('APPROVED')
+    }
+    expect(mergeAttemptStatus('DECLINED', 'ERROR', ['DECLINED'])).toBe(mergeAttemptStatus('ERROR', 'DECLINED', ['ERROR']))
+    expect(mergeAttemptStatus('EXPIRED', 'PENDING')).toBe('PENDING')
+    expect(mergeAttemptStatus('APPROVED', 'VOIDED')).toBe('VOIDED')
+    expect(mergeAttemptStatus('UNKNOWN', 'DECLINED', ['PENDING'])).toBe('UNKNOWN')
   })
 })

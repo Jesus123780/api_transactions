@@ -379,6 +379,13 @@ export class SequelizeBillingRepository implements P.BillingRepository {
     return (await this.m.Attempt.findAll({ attributes: attrs('attempt'), where: { obligationId }, order: [['createdAt', 'ASC']], ...lockOpt(tx) })).map(mapAttempt)
   }
 
+  async listPeriodAttempts (subscriptionId: string, seq: number, tx?: P.Tx): Promise<P.AttemptRecord[]> {
+    const obligations = await this.m.Obligation.findAll({ attributes: ['id'], where: { subscriptionId, seq }, ...lockOpt(tx) })
+    if (obligations.length === 0) return []
+    const obligationId = { [Op.in]: obligations.map(o => g(o).id) }
+    return (await this.m.Attempt.findAll({ attributes: attrs('attempt'), where: { obligationId }, order: [['createdAt', 'ASC']], ...lockOpt(tx) })).map(mapAttempt)
+  }
+
   async updateAttempt (id: string, patch: Partial<Pick<P.AttemptRecord, 'status' | 'lastProviderTxId' | 'nextReconcileAt'>>, tx: P.Tx): Promise<void> {
     await this.m.Attempt.update({ ...patch, updatedAt: this.now() }, { where: { id }, transaction: toTx(tx) })
   }
@@ -392,6 +399,10 @@ export class SequelizeBillingRepository implements P.BillingRepository {
   async findProviderTxById (id: string, tx?: P.Tx, lock?: boolean): Promise<P.ProviderTxRecord | null> {
     const r = await this.m.ProviderTx.findOne({ attributes: attrs('ptx'), where: { id }, ...lockOpt(tx, lock) })
     return r === null ? null : mapPtx(r)
+  }
+
+  async listProviderTxs (provider: string, reference: string, tx?: P.Tx): Promise<P.ProviderTxRecord[]> {
+    return (await this.m.ProviderTx.findAll({ attributes: attrs('ptx'), where: { provider, reference }, order: [['createdAt', 'ASC']], ...lockOpt(tx) })).map(mapPtx)
   }
 
   async insertProviderTx (t: Omit<P.ProviderTxRecord, 'id'>, tx: P.Tx): Promise<P.ProviderTxRecord> {
@@ -441,6 +452,11 @@ export class SequelizeBillingRepository implements P.BillingRepository {
       throw e
     }
     return true
+  }
+
+  async findTransactionIncident (providerTransactionId: string, kinds: readonly P.IncidentKind[], tx?: P.Tx): Promise<P.IncidentRecord | null> {
+    const r = await this.m.Incident.findOne({ attributes: attrs('incident'), where: { kind: { [Op.in]: [...kinds] }, providerTransactionId }, order: [['createdAt', 'ASC']], ...lockOpt(tx) })
+    return r === null ? null : mapIncident(r)
   }
 
   async findIncident (id: string, tx?: P.Tx, lock?: boolean): Promise<P.IncidentRecord | null> {

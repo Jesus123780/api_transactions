@@ -57,9 +57,10 @@ export interface PaymentQueryPort {
   getTransaction: (providerTxId: string) => Promise<ProviderTransaction | null>
   /**
    * Optional: transactions created for a reference (recovers payments whose webhook and browser
-   * return were both lost). Providers without a documented lookup leave it undefined.
+   * return were both lost). An empty list means "the provider knows no payment"; null means the lookup is not
+   * available or its answer is not understood, so nothing can be concluded. Providers without a lookup leave it undefined.
    */
-  findByReference?: (reference: string) => Promise<ProviderTransaction[]>
+  findByReference?: (reference: string) => Promise<ProviderTransaction[] | null>
 }
 /** Verifies authenticity (signature/checksum) and parses. Throws on invalid signature. */
 export interface PaymentEventsPort { verifyEvent: (rawBody: Buffer, headers: Record<string, string | string[] | undefined>) => VerifiedProviderEvent }

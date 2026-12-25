@@ -14,8 +14,11 @@ export type ApplyOutcome =
 export class WebhookRejectedError extends Error {}
 
 const LOOKUP_INTERVAL_MS = 8_000
+const RECONCILE_SOON_SECONDS = 120
 const MAX_TRACKED_LOOKUPS = 5_000
 const MAX_EARLIER_ATTEMPTS = 3
+/** Money already handed over to an explicit decision. UNRESOLVED_ATTEMPT is not here: it only says that no result was known. */
+const MONEY_INCIDENTS: readonly IncidentKind[] = ['DUPLICATE_APPROVAL', 'AMOUNT_MISMATCH', 'UNAPPLIED_PAYMENT', 'ORPHAN_TRANSACTION', 'PAYMENT_REVERSED']
 
 /**
  * Payment processing: durable inbox, verification with the provider, and exactly-once application.
@@ -76,6 +79,7 @@ export class PaymentProcessor {
       const attempt = await this.lockAttemptGraph(providerName, t.reference, tx)
       let ptx = await this.d.repo.findProviderTx(providerName, t.providerTxId, tx, true)
       let previous: ProviderTxRecord['status'] | null = null
+      const isNew = ptx === null
       if (ptx === null) {
         ptx = await this.d.repo.insertProviderTx({ provider: providerName, providerTxId: t.providerTxId, reference: t.reference, status: t.status, amountCents: t.amountCents, currency: t.currency, paymentMethodType: t.paymentMethodType, finalizedAt: t.finalizedAt }, tx)
       } else if (canTransitionTx(ptx.status, t.status)) {
@@ -95,15 +99,38 @@ export class PaymentProcessor {
         return 'ORPHAN'
       }
 
-      // A void of a *different* transaction must not mark an already approved attempt as voided.
-      const merged = attempt.status === 'APPROVED' && t.status === 'VOIDED' && previous !== 'APPROVED' ? 'APPROVED' : mergeAttemptStatus(attempt.status, t.status)
-      await this.d.repo.updateAttempt(attempt.id, { status: merged, lastProviderTxId: t.providerTxId, nextReconcileAt: isAttemptOpen(merged) ? attempt.nextReconcileAt : null }, tx)
-      await this.d.repo.audit({ actorType: 'PROVIDER', actorId: providerName, action: `payment.tx_${t.status.toLowerCase()}`, subjectType: 'attempt', subjectId: attempt.id, data: { providerTxId: t.providerTxId, amountCents: t.amountCents } }, tx)
+      const current = ptx
+      const known = (await this.d.repo.listProviderTxs(providerName, t.reference, tx)).filter(o => o.id !== current.id)
+      const merged = mergeAttemptStatus(attempt.status, t.status, known.map(o => o.status))
+      // Polling repeats the same answer: only news is written, or an attempt left behind its stored transactions
+      // (UNKNOWN and VOIDED are decisions, a repeated status does not undo them).
+      const isBehind = merged !== attempt.status && attempt.status !== 'UNKNOWN' && attempt.status !== 'VOIDED'
+      if (isNew || previous !== null || isBehind) await this.recordAttemptResult(attempt, merged, [ptx, ...known], now, tx)
 
       if (t.status === 'APPROVED') return await this.applyApproval(attempt, ptx, t, now, tx)
-      if (t.status === 'VOIDED' && previous === 'APPROVED') return await this.reverse(ptx, now, 'VOIDED', tx)
+      if (t.status === 'VOIDED' && previous === 'APPROVED') {
+        const outcome = await this.reverse(ptx, now, 'VOIDED', tx)
+        // The payment that covered the period is gone, even if a duplicate approval of the same link remains.
+        if (outcome === 'REVERSED' && merged !== 'VOIDED') await this.d.repo.updateAttempt(attempt.id, { status: 'VOIDED' }, tx)
+        return outcome
+      }
       return 'STATUS_UPDATED'
     })
+  }
+
+  /** `txs[0]` is the transaction just received; the attempt keeps the id of the one that explains its status. */
+  private async recordAttemptResult (attempt: AttemptRecord, status: AttemptRecord['status'], txs: ProviderTxRecord[], now: Date, tx: Tx): Promise<void> {
+    const received = txs[0]
+    const reopened = isAttemptOpen(status) && !isAttemptOpen(attempt.status)
+    const nextReconcileAt = reopened ? addSeconds(now, RECONCILE_SOON_SECONDS) : isAttemptOpen(status) ? attempt.nextReconcileAt : null
+    const lastProviderTxId = txs.find(o => o.status === status)?.providerTxId ?? attempt.lastProviderTxId ?? received.providerTxId
+    await this.d.repo.updateAttempt(attempt.id, { status, lastProviderTxId, nextReconcileAt }, tx)
+    if (reopened && nextReconcileAt !== null) {
+      // Its task may have finished when the attempt was closed. Future runs are replaced; a run in progress sees the new date and stops.
+      await this.d.repo.cancelTasks('RECONCILE_ATTEMPT', attempt.id, tx)
+      await this.d.repo.scheduleTask({ kind: 'RECONCILE_ATTEMPT', subjectId: attempt.id, runAt: nextReconcileAt }, tx)
+    }
+    await this.d.repo.audit({ actorType: 'PROVIDER', actorId: received.provider, action: `payment.tx_${received.status.toLowerCase()}`, subjectType: 'attempt', subjectId: attempt.id, data: { providerTxId: received.providerTxId, amountCents: received.amountCents } }, tx)
   }
 
   /** Locks store → subscription → obligation → attempt (global lock order). */
@@ -126,6 +153,9 @@ export class PaymentProcessor {
 
   private async applyApproval (attempt: AttemptRecord, ptx: ProviderTxRecord, t: ProviderTransaction, now: Date, tx: Tx): Promise<ApplyOutcome> {
     if (await this.d.repo.findApplicationByProviderTx(ptx.id, tx) !== null) return 'ALREADY_APPLIED'
+    // Support may be refunding or crediting it: a repeated approval never overrides that, even if the period is free now.
+    const incident = await this.d.repo.findTransactionIncident(ptx.id, MONEY_INCIDENTS, tx)
+    if (incident !== null) return incident.kind === 'DUPLICATE_APPROVAL' || incident.kind === 'AMOUNT_MISMATCH' ? incident.kind : 'UNAPPLIED'
     const obligation = await this.d.repo.findObligation(attempt.obligationId, tx)
     if (obligation === null) throw new Error('obligation missing for attempt')
     const sub = await this.d.repo.findSubscription(obligation.subscriptionId, tx)
@@ -159,7 +189,6 @@ export class PaymentProcessor {
       }
     }
     await this.applyToObligation(sub, obligation, ptx, t.finalizedAt ?? now, now, tx)
-    await this.d.repo.cancelTasks('RECONCILE_ATTEMPT', attempt.id, tx)
     return 'APPLIED'
   }
 
@@ -213,48 +242,83 @@ export class PaymentProcessor {
     return 'REVERSED'
   }
 
+  /** From here on a missing result is no longer waited for. */
+  private async reconcileWindowEnd (attempt: AttemptRecord): Promise<Date> {
+    return addSeconds(attempt.createdAt, (await this.d.repo.getSettings()).reconcileWindowHours * 3600)
+  }
+
   /**
-   * Reconciliation for attempts without a final result (lost/late webhook, timeouts).
-   * Returns the next run time or null when finished.
+   * Reconciliation of an attempt (lost/late webhook, timeouts). A refused or replaced link stays payable, so it is
+   * followed until the provider answers once after the link has ended. A paid one is asked again only then. While
+   * another transaction of a paid or voided link is pending the follow-up goes on: a second charge must not go
+   * unnoticed. It always ends with the 24 h window, also when the provider keeps failing.
+   * Returns the next run time, or null when finished or when this run already scheduled the next one (reopened).
    */
   async reconcileAttempt (attemptId: string): Promise<Date | null> {
     const now = this.d.clock.now()
     const attempt = await this.d.repo.findAttempt(attemptId)
-    if (attempt === null || !isAttemptOpen(attempt.status)) return null
-    if (attempt.lastProviderTxId !== null) {
-      await this.syncTransaction(attempt.provider, attempt.lastProviderTxId)
-    } else if (await this.syncByReference(attempt) && isExpiredUnpaid(attempt, now)) {
-      await this.expireUnpaid(attempt)
+    if (attempt === null || attempt.status === 'UNKNOWN') return null
+    let answered = false
+    let failed = false
+    try {
+      answered = await this.askProvider(attempt)
+    } catch (e) {
+      // Not rethrown: a task that fails for hours is abandoned and nobody would close the window.
+      if (!(e instanceof ProviderUnavailableError)) throw e
+      failed = true
+      this.d.logger.error('provider lookup failed', { attemptId, error: e })
     }
+    if (answered && isExpiredUnpaid(attempt, now)) await this.expireUnpaid(attempt)
     const after = await this.d.repo.findAttempt(attemptId)
-    if (after === null || !isAttemptOpen(after.status)) return null
+    if (after === null || after.status === 'UNKNOWN') return null
+    if (after.nextReconcileAt !== null && after.nextReconcileAt.getTime() !== attempt.nextReconcileAt?.getTime()) return null
 
-    const settings = await this.d.repo.getSettings()
-    const windowEnd = addSeconds(after.createdAt, settings.reconcileWindowHours * 3600)
+    const linkEnd = addSeconds(after.expiresAt, CHECKOUT_EXPIRY_GRACE_SECONDS)
+    const isPaid = after.status === 'APPROVED'
+    const isWaiting = isAttemptOpen(after.status) || (await this.d.repo.listProviderTxs(after.provider, after.reference)).some(t => t.status === 'PENDING')
+    if (now.getTime() >= linkEnd.getTime() && !isWaiting && (isPaid ? !failed : answered)) return null
+    const windowEnd = await this.reconcileWindowEnd(after)
     if (now.getTime() >= windowEnd.getTime()) {
       await this.closeReconcileWindow(after)
       return null
     }
+    if (isPaid && !isWaiting && now.getTime() < linkEnd.getTime()) return linkEnd
     const age = now.getTime() - after.createdAt.getTime()
-    const linkEnd = addSeconds(after.expiresAt, CHECKOUT_EXPIRY_GRACE_SECONDS)
-    const regular = addSeconds(now, age < 30 * 60_000 ? 120 : 3600)
+    const regular = addSeconds(now, age < 30 * 60_000 ? RECONCILE_SOON_SECONDS : 3600)
     // One run right when the link ends: the buyer can choose a plan again without waiting for the hourly pass.
     const next = linkEnd.getTime() > now.getTime() && linkEnd.getTime() < regular.getTime() ? linkEnd : regular
     return next.getTime() > windowEnd.getTime() ? windowEnd : next
   }
 
   /**
-   * Without a provider transaction the attempt simply expired. With one that never became final we
-   * cannot conclude: mark it UNKNOWN (it no longer blocks new payments) and open an incident.
+   * Asks for the last known transaction and then for the whole reference: the buyer may have retried in the same
+   * page with both webhooks lost. False when "no payment" cannot be concluded (no lookup by reference).
    */
-  /** Looks the reference up at the provider (approval first, so it wins). False when the provider has no such lookup. */
+  private async askProvider (attempt: AttemptRecord): Promise<boolean> {
+    if (!this.d.providers.has(attempt.provider)) {
+      this.d.logger.warn('provider not configured, attempt cannot be looked up', { attemptId: attempt.id, provider: attempt.provider })
+      return false
+    }
+    if (attempt.lastProviderTxId !== null && isAttemptOpen(attempt.status)) {
+      try {
+        await this.syncTransaction(attempt.provider, attempt.lastProviderTxId)
+      } catch (e) {
+        if (!(e instanceof DomainError && e.code === 'NOT_FOUND')) throw e
+        // We already have this transaction stored: a "not found" is no result, the stored state stays.
+        this.d.logger.warn('known transaction not found at the provider', { attemptId: attempt.id, providerTxId: attempt.lastProviderTxId })
+      }
+    }
+    return await this.syncByReference(attempt)
+  }
+
+  /** Applies every transaction of the reference. False when the provider has no such lookup or did not give a usable answer. */
   private async syncByReference (attempt: AttemptRecord): Promise<boolean> {
-    const provider = this.d.providers.get(attempt.provider)
-    if (provider.query.findByReference === undefined) return false
-    const found = await provider.query.findByReference(attempt.reference)
-    const ordered = [...found].sort((a, b) => Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED'))
-    for (const t of ordered) {
-      // UNKNOWN is closed and under manual review: only a result may change it, never the same PENDING again.
+    const found = await this.d.providers.get(attempt.provider).query.findByReference?.(attempt.reference) ?? null
+    if (found === null) return false
+    // Approval first, so it is credited even if a later one fails; pending before refusals, so the attempt is not closed and reopened.
+    const rank = (t: ProviderTransaction): number => t.status === 'APPROVED' ? 0 : t.status === 'PENDING' ? 1 : 2
+    for (const t of [...found].sort((a, b) => rank(a) - rank(b))) {
+      // UNKNOWN is closed and under manual review: only a result may change it, never a PENDING seen by polling.
       if (t.reference !== attempt.reference || (attempt.status === 'UNKNOWN' && t.status === 'PENDING')) continue
       await this.applyProviderTransaction(attempt.provider, t)
     }
@@ -284,38 +348,54 @@ export class PaymentProcessor {
     if (last !== undefined && Math.abs(now - last) < LOOKUP_INTERVAL_MS) return
     if (this.lookups.size >= MAX_TRACKED_LOOKUPS) this.lookups.clear()
     this.lookups.set(attemptId, now)
-    try {
-      await this.reconcileAttempt(attemptId)
-    } catch (e) {
-      if (!(e instanceof ProviderUnavailableError)) throw e
-      this.d.logger.error('buyer lookup failed', { attemptId, error: e })
-    }
+    await this.reconcileAttempt(attemptId)
   }
 
   /**
-   * Before a new link for the same obligation: earlier links may have been paid with the webhook lost (also one
-   * that was declined first and retried in the same page). Throws when the provider cannot answer: creating
-   * another link without knowing could charge twice. Returns true when an earlier link turned out to be paid.
+   * Before a new link for a period: its latest links may have been paid with the webhook lost, also one that was
+   * declined and retried in the same page or replaced by a price change. Throws when the provider is down: creating
+   * another link without knowing could charge twice; unless the period turned out to be paid, which is the answer
+   * the buyer needs. Attempts still open after the 24 h window are closed here if the worker did not do it.
+   * Returns the attempts whose provider offers no usable lookup.
    */
-  async settleEarlierAttempts (obligationId: string): Promise<boolean> {
-    const attempts = (await this.d.repo.listAttempts(obligationId)).filter(a => a.status !== 'APPROVED' && a.status !== 'VOIDED').slice(-MAX_EARLIER_ATTEMPTS)
-    for (const a of attempts) {
-      if (a.lastProviderTxId !== null && isAttemptOpen(a.status)) await this.syncTransaction(a.provider, a.lastProviderTxId)
-      else await this.syncByReference(a)
+  async settleEarlierAttempts (subscriptionId: string, seq: number): Promise<Set<string>> {
+    const now = this.d.clock.now().getTime()
+    const earlier = (await this.d.repo.listPeriodAttempts(subscriptionId, seq)).filter(a => a.status !== 'APPROVED')
+    const overdue = new Set<string>()
+    for (const a of earlier) if (isAttemptOpen(a.status) && now >= (await this.reconcileWindowEnd(a)).getTime()) overdue.add(a.id)
+    const unanswered = new Set<string>()
+    let failure: Error | null = null
+    for (const [i, a] of earlier.entries()) {
+      if (i < earlier.length - MAX_EARLIER_ATTEMPTS && !overdue.has(a.id)) continue
+      try {
+        if (failure === null && !await this.askProvider(a)) unanswered.add(a.id)
+      } catch (e) {
+        failure = e as Error
+      }
+      if (overdue.has(a.id)) await this.closeReconcileWindow(a)
     }
-    return (await this.d.repo.findObligation(obligationId))?.status === 'PAID'
+    if (failure !== null) {
+      if (((await this.d.repo.findSubscription(subscriptionId))?.paidSeq ?? 0) < seq) throw failure
+      this.d.logger.error('lookup failed after the period was paid', { subscriptionId, error: failure })
+    }
+    return unanswered
   }
 
+  /**
+   * Without a provider transaction the attempt simply expired. With one that never became final we
+   * cannot conclude: mark it UNKNOWN (it no longer blocks new payments) and open an incident. A paid or voided
+   * attempt keeps its status, but another transaction of its link that is still pending gets the same incident.
+   */
   private async closeReconcileWindow (attempt: AttemptRecord): Promise<void> {
     await this.d.uow.run(async tx => {
       await this.d.repo.findStore(attempt.storeId, tx, true)
       const a = await this.d.repo.findAttempt(attempt.id, tx, true)
-      if (a === null || !isAttemptOpen(a.status)) return
-      const status = a.lastProviderTxId !== null ? 'UNKNOWN' : 'EXPIRED'
+      const isPaidOrVoided = a?.status === 'APPROVED' || a?.status === 'VOIDED'
+      if (a === null || (!isAttemptOpen(a.status) && !isPaidOrVoided)) return
+      const status = isPaidOrVoided ? a.status : a.lastProviderTxId !== null ? 'UNKNOWN' : 'EXPIRED'
       await this.d.repo.updateAttempt(a.id, { status, nextReconcileAt: null }, tx)
-      if (a.lastProviderTxId !== null) {
-        const ptx = await this.d.repo.findProviderTx(a.provider, a.lastProviderTxId, tx)
-        if (ptx !== null) await this.openIncident({ kind: 'UNRESOLVED_ATTEMPT', storeId: a.storeId, ptx, obligationId: a.obligationId, amountCents: a.amountCents, currency: a.currency, details: { attemptId: a.id, lastStatus: ptx.status } }, tx)
+      for (const ptx of await this.d.repo.listProviderTxs(a.provider, a.reference, tx)) {
+        if (ptx.status === 'PENDING') await this.openIncident({ kind: 'UNRESOLVED_ATTEMPT', storeId: a.storeId, ptx, obligationId: a.obligationId, amountCents: a.amountCents, currency: a.currency, details: { attemptId: a.id, lastStatus: ptx.status } }, tx)
       }
       await this.d.repo.audit({ actorType: 'SYSTEM', actorId: null, action: 'payment.reconcile_window_closed', subjectType: 'attempt', subjectId: a.id, data: { status } }, tx)
     })

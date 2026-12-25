@@ -44,6 +44,8 @@ export class IncidentService {
       let creditedApplicationId: string | null = null
       if (input.resolution === 'REFUND') {
         if (incident.providerTransactionId === null || incident.amountCents === null || incident.currency === null) throw new DomainError('RESOLUTION_NOT_ALLOWED', 'incident has no refundable transaction')
+        const application = await this.d.repo.findApplicationByProviderTx(incident.providerTransactionId, tx)
+        if (application !== null && application.reversedAt === null) throw new DomainError('RESOLUTION_NOT_ALLOWED', 'transaction pays a period; void it at the provider instead')
         await this.d.repo.createRefundRequest({ providerTransactionId: incident.providerTransactionId, amountCents: incident.amountCents, currency: incident.currency, reason: incident.kind }, tx)
       } else if (input.resolution === 'CREDIT_NEXT_PERIOD') {
         creditedApplicationId = await this.credit(incident, now, tx)

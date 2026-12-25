@@ -110,6 +110,15 @@ export const createWompiProvider = (cfg: WompiConfig, fetchFn: FetchFn = fetch):
     }
   }
 
+  /** A body that is not JSON (proxy page, cut connection) is an outage, not a result. */
+  const readBody = async (res: Response): Promise<{ data?: unknown } | null> => {
+    try {
+      return await res.json() as { data?: unknown } | null
+    } catch {
+      throw new ProviderUnavailableError('unreadable wompi response')
+    }
+  }
+
   return {
     name: 'wompi',
     capabilities: { checkout: true, query: true, events: true, refunds: false, authorizedCharges: false, currencies: ['COP'] },
@@ -139,23 +148,24 @@ export const createWompiProvider = (cfg: WompiConfig, fetchFn: FetchFn = fetch):
         if (res.status === 404) return null
         if (res.status >= 500 || res.status === 429) throw new ProviderUnavailableError(`wompi status ${res.status}`)
         if (!res.ok) throw new ProviderUnavailableError(`wompi rejected lookup (${res.status})`)
-        const body = await res.json() as { data?: Record<string, any> }
-        const t = toTransaction(body.data)
+        const t = toTransaction((await readBody(res))?.data as Record<string, any> | null | undefined)
         if (t === null) throw new ProviderUnavailableError('unexpected wompi response')
         return t
       },
       /**
        * GET /v1/transactions?reference= works (sandbox, verified 2026-12-24) but Wompi does not document it.
-       * It only backs reconciliation when the webhook was lost, so a withdrawn endpoint (400/404/422) means
-       * "nothing found" and the attempt follows its normal 24 h window instead of failing the task forever.
+       * A withdrawn endpoint (400/404/422) or an answer this adapter does not understand is null, never "no payment":
+       * the attempt follows its normal 24 h window instead of expiring with the link or failing the task forever.
        */
-      async findByReference (reference: string): Promise<ProviderTransaction[]> {
+      async findByReference (reference: string): Promise<ProviderTransaction[] | null> {
         const res = await http(`/transactions?reference=${encodeURIComponent(reference)}`)
-        if ([400, 404, 422].includes(res.status)) return []
+        if ([400, 404, 422].includes(res.status)) return null
         if (!res.ok) throw new ProviderUnavailableError(`wompi status ${res.status}`)
-        const body = await res.json() as { data?: unknown }
-        if (!Array.isArray(body.data)) return []
-        return (body.data as Array<Record<string, any> | null>).map(d => toTransaction(d)).filter((t): t is ProviderTransaction => t !== null && t.reference === reference)
+        const data = (await readBody(res))?.data
+        if (!Array.isArray(data)) return null
+        const own = (data as Array<Record<string, any> | null>).filter(d => typeof d?.reference !== 'string' || d.reference === reference)
+        const found = own.map(d => toTransaction(d)).filter((t): t is ProviderTransaction => t !== null)
+        return found.length === 0 && own.length > 0 ? null : found
       }
     },
     events: new WompiEvents(cfg.eventsSecret, cfg.environment)

@@ -83,10 +83,11 @@ describe('Wompi transaction lookup (mocked HTTP)', () => {
     await expect(createWompiProvider(cfg, async () => new Response('{}', { status: 503 })).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
     await expect(createWompiProvider(cfg, async () => { throw new Error('timeout') }).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
     await expect(createWompiProvider(cfg, async () => new Response(JSON.stringify({ data: { status: 'WEIRD' } }), { status: 200 })).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
+    await expect(createWompiProvider(cfg, async () => new Response('<html>', { status: 200 })).query.getTransaction('x')).rejects.toBeInstanceOf(ProviderUnavailableError)
     expect(await createWompiProvider(cfg, async () => { throw new Error('must not be called') }).query.getTransaction('../etc')).toBeNull()
   })
 
-  it('finds by reference: exact matches only; a withdrawn endpoint is "not found", an outage is retried', async () => {
+  it('finds by reference: exact matches only; a withdrawn or unintelligible answer is null, an outage is retried', async () => {
     const tx = (over: Record<string, unknown>): Record<string, unknown> => ({ id: 'tx-1', reference: 'SUB-1-a_b', status: 'APPROVED', amount_in_cents: 100, currency: 'COP', ...over })
     const find = async (res: () => Response): Promise<unknown> => await createWompiProvider(cfg, async (url) => {
       expect(url).toBe('https://sandbox.wompi.co/v1/transactions?reference=SUB-1-a_b')
@@ -95,7 +96,10 @@ describe('Wompi transaction lookup (mocked HTTP)', () => {
     const ok = (data: unknown) => () => new Response(JSON.stringify({ data }), { status: 200 })
     expect(await find(ok([tx({}), tx({ id: 'tx-2', reference: 'OTHER' }), tx({ id: 'tx-3', status: 'WEIRD' })]))).toEqual([expect.objectContaining({ providerTxId: 'tx-1', status: 'APPROVED', amountCents: 100 })])
     expect(await find(ok([]))).toEqual([])
-    expect(await find(() => new Response('{}', { status: 404 }))).toEqual([])
+    expect(await find(ok([tx({ id: 'tx-2', reference: 'OTHER' })]))).toEqual([])
+    for (const code of [400, 404, 422]) expect(await find(() => new Response('{}', { status: code }))).toBeNull()
+    for (const data of [undefined, null, {}, [tx({ status: 'WEIRD' })], [null]]) expect(await find(ok(data))).toBeNull()
+    await expect(find(() => new Response('<html>', { status: 200 }))).rejects.toBeInstanceOf(ProviderUnavailableError)
     await expect(find(() => new Response('{}', { status: 401 }))).rejects.toBeInstanceOf(ProviderUnavailableError)
     await expect(find(() => new Response('{}', { status: 503 }))).rejects.toBeInstanceOf(ProviderUnavailableError)
   })

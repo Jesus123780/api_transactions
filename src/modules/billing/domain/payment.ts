@@ -21,13 +21,18 @@ export const canTransitionTx = (from: ProviderTxStatus, to: ProviderTxStatus): b
 
 /**
  * An attempt (one reference) may receive several provider transactions (Wompi retry: declined + approved
- * with the same reference). Approval wins over any decline that arrives later.
+ * with the same reference). The result depends on the set of known transactions, not on their arrival order:
+ * an approval wins, then a transaction still pending keeps the attempt waiting, then the refusals.
+ * `others` = stored statuses of the other transactions of the reference.
  */
-export const mergeAttemptStatus = (current: AttemptStatus, tx: ProviderTxStatus): AttemptStatus => {
-  if (current === 'APPROVED') return tx === 'VOIDED' ? 'VOIDED' : 'APPROVED'
-  if (current === 'VOIDED') return 'VOIDED'
-  if (tx === 'PENDING') return current === 'CREATED' || current === 'UNKNOWN' ? 'PENDING' : current
-  return tx
+export const mergeAttemptStatus = (current: AttemptStatus, tx: ProviderTxStatus, others: readonly ProviderTxStatus[] = []): AttemptStatus => {
+  if (current === 'APPROVED' && tx !== 'VOIDED') return 'APPROVED'
+  const known = [tx, ...others]
+  if (known.includes('APPROVED')) return 'APPROVED'
+  // UNKNOWN is under manual review: the refusal of one transaction does not reopen it while another is pending.
+  if (known.includes('PENDING')) return current === 'UNKNOWN' && tx !== 'PENDING' ? 'UNKNOWN' : 'PENDING'
+  if (current === 'VOIDED' || known.includes('VOIDED')) return 'VOIDED'
+  return known.includes('DECLINED') ? 'DECLINED' : 'ERROR'
 }
 
 export const isAttemptInFlight = (s: AttemptStatus): boolean => s === 'CREATED' || s === 'PENDING' || s === 'UNKNOWN'
@@ -50,6 +55,10 @@ export const CHECKOUT_EXPIRY_GRACE_SECONDS = 120
 /** The link can no longer be opened and no provider transaction is known. Only valid right after asking the provider. */
 export const isExpiredUnpaid = (a: AttemptView, now: Date): boolean =>
   isAttemptOpen(a.status) && a.lastProviderTxId === null && now.getTime() >= a.expiresAt.getTime() + CHECKOUT_EXPIRY_GRACE_SECONDS * 1000
+
+/** Refused, but the buyer can try again in the same page until the link ends. */
+export const mayBeRetried = (a: AttemptView, now: Date): boolean =>
+  (a.status === 'DECLINED' || a.status === 'ERROR') && now.getTime() < a.expiresAt.getTime() + CHECKOUT_EXPIRY_GRACE_SECONDS * 1000
 
 /**
  * The link ended but "no payment" is not certain yet: the provider was asked (askedAt) before the end of the

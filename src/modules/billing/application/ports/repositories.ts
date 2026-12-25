@@ -198,10 +198,13 @@ export interface BillingRepository {
   findAttempt: (id: string, tx?: Tx, lock?: boolean) => Promise<AttemptRecord | null>
   findAttemptByReference: (provider: string, reference: string, tx?: Tx, lock?: boolean) => Promise<AttemptRecord | null>
   listAttempts: (obligationId: string, tx?: Tx) => Promise<AttemptRecord[]>
+  /** Attempts of every obligation opened for a period, voided ones included (their links may still be paid). Oldest first. */
+  listPeriodAttempts: (subscriptionId: string, seq: number, tx?: Tx) => Promise<AttemptRecord[]>
   updateAttempt: (id: string, patch: Partial<Pick<AttemptRecord, 'status' | 'lastProviderTxId' | 'nextReconcileAt'>>, tx: Tx) => Promise<void>
 
   findProviderTx: (provider: string, providerTxId: string, tx?: Tx, lock?: boolean) => Promise<ProviderTxRecord | null>
   findProviderTxById: (id: string, tx?: Tx, lock?: boolean) => Promise<ProviderTxRecord | null>
+  listProviderTxs: (provider: string, reference: string, tx?: Tx) => Promise<ProviderTxRecord[]>
   insertProviderTx: (t: Omit<ProviderTxRecord, 'id'>, tx: Tx) => Promise<ProviderTxRecord>
   updateProviderTx: (id: string, patch: Partial<Pick<ProviderTxRecord, 'status' | 'finalizedAt' | 'paymentMethodType'>>, tx: Tx) => Promise<void>
 
@@ -214,6 +217,8 @@ export interface BillingRepository {
 
   /** Idempotent per (kind, provider transaction): returns false if it already existed. */
   recordIncident: (i: NewIncident, tx: Tx) => Promise<boolean>
+  /** Incident of one of these kinds opened for a provider transaction, whatever its status. */
+  findTransactionIncident: (providerTransactionId: string, kinds: readonly IncidentKind[], tx?: Tx) => Promise<IncidentRecord | null>
   findIncident: (id: string, tx?: Tx, lock?: boolean) => Promise<IncidentRecord | null>
   listIncidents: (filter: { status?: IncidentRecord['status'], storeId?: string, limit: number }) => Promise<IncidentRecord[]>
   resolveIncident: (id: string, r: { resolution: IncidentResolution, resolvedBy: string, note: string, creditedApplicationId: string | null, at: Date }, tx: Tx) => Promise<void>

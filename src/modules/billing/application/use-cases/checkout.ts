@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { addSeconds } from '../../domain/calendar'
 import { DomainError } from '../../domain/errors'
-import { isAttemptOpen, isAwaitingProviderResult, isLinkClosing } from '../../domain/payment'
+import { isAttemptOpen, isAwaitingProviderResult, isLinkClosing, mayBeRetried } from '../../domain/payment'
 import { planPaidPeriod, type PriceSnapshot } from '../../domain/subscription'
 import { type BillingDeps } from '../context'
 import { type AttemptRecord, type ObligationRecord, type PriceRecord, type Tx } from '../ports/repositories'
@@ -51,7 +51,7 @@ export class CheckoutService {
     const provider = this.d.providers.get(providerName)
     if (!provider.capabilities.checkout) throw new DomainError('PROVIDER_NOT_AVAILABLE', 'provider does not support checkout')
     const askedAt = this.d.clock.now()
-    await this.settleEarlier(ownerId, storeId)
+    const earlier = await this.settleEarlier(ownerId, storeId)
     const now = this.d.clock.now()
 
     return await this.d.uow.run(async tx => {
@@ -60,6 +60,8 @@ export class CheckoutService {
       const settings = await this.d.repo.getSettings(tx)
       const sub = await this.d.repo.findSubscriptionByStore(storeId, tx, true) ??
         await this.d.repo.createSubscription(storeId, 'NONE', settings.defaultGraceDays, tx)
+      // A payment was credited since this request began: paying again would buy the following period unknowingly.
+      if (sub.paidSeq > earlier.paidSeq) throw new DomainError('PAYMENT_ALREADY_APPROVED', 'an earlier payment was just confirmed')
 
       const pending = await this.d.repo.findPendingChange(sub.id, tx)
       const priceId = input.priceId ?? pending?.newPriceId ?? sub.currentPriceId
@@ -71,17 +73,21 @@ export class CheckoutService {
       if (pricePlan === null || pricePlan.product !== store.product) throw new DomainError('PRICE_NOT_AVAILABLE', 'price not available for this store')
       if (!provider.capabilities.currencies.includes(price.currency)) throw new DomainError('CURRENCY_NOT_SUPPORTED', 'currency not supported by provider')
 
+      // Uncertain outcome (a provider transaction exists but is not final), also on a link replaced by a price change:
+      // reconcile before charging again.
+      const period = await this.d.repo.listPeriodAttempts(sub.id, sub.paidSeq + 1, tx)
+      if (period.some(a => isAwaitingProviderResult(a))) throw new DomainError('PAYMENT_IN_PROGRESS', 'a payment is being processed; wait for its result')
+
       let obligation: ObligationRecord | null = await this.d.repo.findOpenObligation(sub.id, tx, true)
       if (obligation !== null) {
         const attempts = await this.d.repo.listAttempts(obligation.id, tx)
-        const uncertain = attempts.find(a => isAwaitingProviderResult(a))
-        // Uncertain outcome (a provider transaction exists but is not final): reconcile before charging again.
-        if (uncertain !== undefined) throw new DomainError('PAYMENT_IN_PROGRESS', 'a payment is being processed; wait for its result')
-        if (attempts.some(a => isLinkClosing(a, now, askedAt))) throw new DomainError('PAYMENT_IN_PROGRESS', 'the previous link just ended; its result is being checked')
+        // Without a usable lookup, waiting for the grace period would not tell anything new.
+        if (attempts.some(a => !earlier.unanswered.has(a.id) && isLinkClosing(a, now, askedAt))) throw new DomainError('PAYMENT_IN_PROGRESS', 'the previous link just ended; its result is being checked')
         const live = attempts.find(a => isAttemptOpen(a.status) && a.expiresAt.getTime() > now.getTime() && a.provider === providerName)
         if (obligation.priceId === price.id && live !== undefined) {
           return await this.result(live, obligation, sub, now, settings.timezone, tx)
         }
+        // Replaced links can still be paid at the provider: their RECONCILE_ATTEMPT task keeps running until they end.
         for (const a of attempts) if (isAttemptOpen(a.status)) await this.d.repo.updateAttempt(a.id, { status: 'EXPIRED', nextReconcileAt: null }, tx)
         if (obligation.priceId !== price.id) {
           await this.d.repo.markObligation(obligation.id, { status: 'VOIDED', voidReason: 'PRICE_CHANGED' }, tx)
@@ -123,14 +129,16 @@ export class CheckoutService {
     })
   }
 
-  /** Outside the transaction: provider calls never run while holding locks. */
-  private async settleEarlier (ownerId: string, storeId: string): Promise<void> {
+  /**
+   * Outside the transaction: provider calls never run while holding locks. `paidSeq` is the last paid period before
+   * asking; `unanswered`, the attempts whose provider offers no usable lookup.
+   */
+  private async settleEarlier (ownerId: string, storeId: string): Promise<{ paidSeq: number, unanswered: Set<string> }> {
     const store = await this.d.repo.findStore(storeId)
     if (store === null || store.ownerId !== ownerId) throw new DomainError('STORE_NOT_FOUND', 'store not found')
     const sub = await this.d.repo.findSubscriptionByStore(storeId)
-    const open = sub === null ? null : await this.d.repo.findOpenObligation(sub.id)
-    // Paying again here would buy the following period without the buyer knowing the first one went through.
-    if (open !== null && await this.payments.settleEarlierAttempts(open.id)) throw new DomainError('PAYMENT_ALREADY_APPROVED', 'an earlier payment was just confirmed')
+    if (sub === null) return { paidSeq: 0, unanswered: new Set() }
+    return { paidSeq: sub.paidSeq, unanswered: await this.payments.settleEarlierAttempts(sub.id, sub.paidSeq + 1) }
   }
 
   private async result (attempt: AttemptRecord, obligation: ObligationRecord, sub: Parameters<typeof planPaidPeriod>[0]['sub'], now: Date, zone: string, tx: Tx): Promise<CheckoutResult> {
@@ -161,10 +169,11 @@ export class CheckoutService {
     if (attempt === null || (onlyStoreId !== null && attempt.storeId !== onlyStoreId)) throw new DomainError('NOT_FOUND', 'attempt not found')
     const store = await this.d.repo.findStore(attempt.storeId)
     if (store === null || store.ownerId !== ownerId) throw new DomainError('NOT_FOUND', 'attempt not found')
-    if (providerTxId !== undefined && providerTxId !== '' && isAttemptOpen(attempt.status)) {
+    const canChange = isAttemptOpen(attempt.status) || mayBeRetried(attempt, this.d.clock.now())
+    if (providerTxId !== undefined && providerTxId !== '' && canChange) {
       await this.payments.syncTransaction(attempt.provider, providerTxId, attempt.reference)
       attempt = await this.d.repo.findAttempt(attemptId) ?? attempt
-    } else if (isAttemptOpen(attempt.status)) {
+    } else if (canChange) {
       await this.payments.refreshForBuyer(attemptId)
       attempt = await this.d.repo.findAttempt(attemptId) ?? attempt
     }

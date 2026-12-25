@@ -51,7 +51,7 @@ export class FakeGateway {
         },
         findByReference: async (reference) => {
           if (this.failQueries) throw new ProviderUnavailableError('fake outage')
-          if (!this.referenceLookup) return []
+          if (!this.referenceLookup) return null
           return [...this.transactions.values()].filter(t => t.reference === reference)
         }
       },
