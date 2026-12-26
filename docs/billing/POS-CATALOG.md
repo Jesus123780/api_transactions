@@ -30,7 +30,13 @@ curl -s -X PATCH "${H[@]}" "$BILLING/admin/settings" -d '{"trialDaysByProduct":{
 | `POS_BILLING_ISSUER` | `iss` de los permisos (= `BILLING_ISSUER` de billing) |
 | `POS_BILLING_JWKS` | JWKS público anclado (JSON o ruta). Obligatorio en producción |
 | `POS_BILLING_ALLOW_REMOTE_JWKS=true` | Solo desarrollo: descarga el JWKS de billing |
-| `POS_LICENSING_MODE` | `OFF` (defecto) · `OBSERVE` (solo cuenta) · `ENFORCE` (bloquea ventas nuevas) |
+| `POS_LICENSING_MODE` | `OFF` (defecto) · `OBSERVE` (solo cuenta) · `ENFORCE` (bloquea; ver abajo). El instalador usa `ENFORCE` |
 | `POS_LICENSE_DIR` | Carpeta de las llaves por comercio (defecto `<home>/<PATH_EXTERNAL_OS>/license`) |
 
-Bloqueo en `ENFORCE`: ventas nuevas (`registerSalesStore` sin cuenta de mesa ni pedido en espera), abrir mesa y guardar un pedido en espera nuevo. Nunca bloquea cobrar mesas o pedidos ya abiertos, arqueos ni consultas.
+Bloqueo en `ENFORCE` (una consulta GraphQL nunca se bloquea):
+
+- **Sin plan** (nunca activó la prueba, o el equipo fue desvinculado; no hay permiso guardado): se rechaza con `LICENSE_REQUIRED` toda mutación fuera de `OPEN_WITHOUT_PLAN` (`src/shared/infrastructure/authorization/license-gate.ts`), y también vender, abrir mesa (incluso al separar productos hacia una mesa libre), guardar un pedido en espera nuevo y agregar productos a lo abierto. Cobrar o cancelar lo que ya estaba abierto y cerrar la caja siguen permitidos, sin límite de tiempo; si queda una mesa o un pedido por cobrar también se puede abrir caja. `licenseStatus.openWork` indica si a ese usuario le quedó algo por terminar (el turno de caja solo cuenta para quien lo abrió).
+- **Plan terminado** (prueba vencida, sin pago, reversado, cancelado o en revisión; solo si el permiso trae `mode=ENFORCE`): igual, pero agregar productos y cobrar solo se permite en mesas o pedidos abiertos antes del corte y hasta 2 h después de él (`openOrdersGraceSeconds`).
+- **Sin verificar** (`LICENSE_UNVERIFIED`): solo se detienen las ventas nuevas; las demás mutaciones siguen abiertas.
+  - Permiso vencido por falta de conexión: lo abierto sigue la misma gracia de 2 h, contada desde `offlineUntil`.
+  - Permiso guardado que no se puede validar (firma o llave): lo abierto se puede cobrar sin límite, pero no agregarle productos, hasta que llegue un permiso válido o el propietario active de nuevo el equipo en `/plans`.

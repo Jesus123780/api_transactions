@@ -4,7 +4,7 @@
 
 - **Repositorio:** `/Volumes/Externo/projects/api_transactions`
 - **Rama:** `feat/billing-subscriptions`
-- **Estado de Git:** **sin commit ni push.** El último commit de la rama es el de `main` (`8ad2cb2`); todo el trabajo está en el árbol local.
+- **Estado de Git:** rama `feat/billing-products` subida; `eb43bf9` en producción (2026-12-25).
 - **Auditoría detallada:** `AUDIT-STATUS.md`.
 
 ## Resumen en una línea
@@ -148,6 +148,16 @@ URL de eventos registrada en Wompi (pruebas): `https://pos-billing-staging.onren
 - 2026-12-24: `scripts/desktop-env.cjs` del POS fija el billing de producción (`OBSERVE`) en el instalador. Menú Tienda → «Plan y pagos» (`/plans`, migración `20261224200000`). Melo 1.0.21 regenerada e instalada en el Mac del responsable; sin publicar y sin commit. Falta: confirmar el webhook de producción y un pago real.
 - 2026-12-24: «No hay conexión con el servicio de suscripciones» al pagar desde Melo: pérdidas intermitentes al conectar con 216.24.57.16 (Render); la solicitud no llegaba a billing. `billing-client.ts` del POS ahora rota direcciones (3 s por intento, solo antes de conectar) y espera hasta 75 s en acciones de la persona. App regenerada; falta instalarla y probar el pago.
 - 2026-12-24: un enlace de pago sin usar dejaba `/plans` bloqueado hasta 24 h en «Esperando la confirmación» (intento `70469fc9…`, sin transacción en Wompi). Billing ahora consulta a Wompi cuando la app pregunta y vence el enlace 2 min después de `expiresAt`. Pruebas: 149 en verde; modelo `formal/checkout-expiry.tla.ts` sin violaciones (59 estados). El cambio de pantalla llega con la siguiente versión del POS.
-- 2026-12-24: `460d0a9` desplegado en producción. Auditoría en 3 vueltas del flujo de pago; correcciones **sin commit ni despliegue** aquí, en front-back-server (`src/modules/licensing`) y front-admin-storev2 (`setup/subscription`, `plans`): rechazo con reintento pendiente bloquea otro enlace, enlaces reemplazados se siguen conciliando, un pago con incidencia no se acredita solo, la app muestra el motivo del rechazo. Migración nueva `20261224000001` (índice, se aplica al desplegar). Pruebas: billing 196, licensing 52, plans+setup 111.
+- 2026-12-24: `460d0a9` desplegado en producción. Auditoría en 3 vueltas del flujo de pago; correcciones desplegadas el 2026-12-25 con `eb43bf9` (en el POS, `src/modules/licensing`, `setup/subscription` y `plans`, ya en `main`): rechazo con reintento pendiente bloquea otro enlace, enlaces reemplazados se siguen conciliando, un pago con incidencia no se acredita solo, la app muestra el motivo del rechazo. Migración nueva `20261224000001` (índice, se aplica al desplegar). Pruebas: billing 196, licensing 52, plans+setup 111.
   - Pendiente de decidir: si se paga un enlace reemplazado con el nuevo vigente, queda `UNAPPLIED_PAYMENT` y `startCheckout` sigue ofreciendo el nuevo.
   - Pendiente menor: `REFUND` no comprueba que la transacción siga `APPROVED` (`incidents.ts`).
+
+## 9. Plan obligatorio en el POS (2026-12-25, en `main`)
+- Causa: el instalador iba en `OBSERVE`, `/plans` se ofrecía una sola vez por sesión y el backend solo miraba la licencia al vender.
+- front-back-server `9c8bb69` y front-admin-storev2 `0647c56` (1.0.23). Sin cambios de código aquí; billing en producción es `eb43bf9`.
+  - El instalador pasa a `ENFORCE`. Sin plan, toda mutación fuera de `OPEN_WITHOUT_PLAN` responde `LICENSE_REQUIRED`.
+  - El propietario sin plan va siempre a `/plans`; el equipo ve quién lo resuelve. Con mesas, pedidos o turnos abiertos (`openWork`) la app no se retiene: se cobran y se cierran.
+  - En cada inicio de sesión con la prueba gratis se avisan los días que quedan.
+- Front y back deben publicarse juntos: el front pide `openWork`.
+- App 1.0.23 publicada el 2026-12-26 (Windows, macOS arm64 y x64).
+- **Pendiente:** producción sigue con `enforcementModeDefault=OBSERVE`: el comercio que nunca eligió plan se bloquea, la prueba **vencida** todavía no; requiere pasar a `ENFORCE`.
